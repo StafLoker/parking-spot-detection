@@ -5,6 +5,9 @@
 data
 temp_data/
 
+# Pesos de modelos (se quedan en local no se suben a GitHub)
+*.pt
+
 ###########
 ## MacOS ##
 ###########

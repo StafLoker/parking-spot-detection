@@ -1,0 +1,13 @@
+capa,tipo,salida,parámetros,entrenables,estado
+transform,GeneralizedRCNNTransform,"[[1, 3, 512, 512], 'NoneType']",0,0,sin parámetros
+backbone.body.conv1,Conv2d,"[1, 64, 256, 256]",9408,0,congelado
+backbone.body.layer1,Sequential,"[1, 256, 128, 128]",215808,0,congelado
+backbone.body.layer2,Sequential,"[1, 512, 64, 64]",1219584,0,congelado
+backbone.body.layer3,Sequential,"[1, 1024, 32, 32]",7098368,0,congelado
+backbone.body.layer4,Sequential,"[1, 2048, 16, 16]",14964736,14964736,entrenable
+backbone.fpn,FeaturePyramidNetwork,"{'0': [1, 256, 128, 128], '1': [1, 256, 64, 64], '2': [1, 256, 32, 32], '3': [1, 256, 16, 16], 'pool': [1, 256, 8, 8]}",3346432,3346432,entrenable
+rpn.head,RPNHead,"[[[1, 3, 128, 128], [1, 3, 64, 64], [1, 3, 32, 32], [1, 3, 16, 16], [1, 3, 8, 8]], [[1, 12, 128, 128], [1, 12, 64, 64], [1, 12, 32, 32], [1, 12, 16, 16], [1, 12, 8, 8]]]",1184015,1184015,entrenable
+roi_heads.box_roi_pool,MultiScaleRoIAlign,"[1000, 256, 7, 7]",0,0,sin parámetros
+roi_heads.box_head,FastRCNNConvFCHead,"[1000, 1024]",15207424,15207424,entrenable
+roi_heads.box_predictor.cls_score,Linear,"[1000, 3]",3075,3075,entrenable
+roi_heads.box_predictor.bbox_pred,Linear,"[1000, 12]",12300,12300,entrenable

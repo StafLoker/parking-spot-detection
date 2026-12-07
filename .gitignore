@@ -2,8 +2,11 @@
 ## Project ##
 #############
 
-data
+data/
+temp/
 temp_data/
+temp_result/
+.env
 
 # Pesos de modelos (se quedan en local no se suben a GitHub)
 *.pt

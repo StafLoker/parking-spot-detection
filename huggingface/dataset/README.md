@@ -21,7 +21,7 @@ Dataset para detectar plazas de aparcamiento libres y ocupadas, en formato COCO.
 
 ![Una imagen por subset, con sus plazas](assets/example_photos.png)
 
-*Verde: plaza libre. Naranja: plaza ocupada. Línea discontinua: plaza cortada por el borde de la foto o por el recorte. Cada título lleva el nombre del subset (`parkXXX` o `mixXXX`), su dataset y su split.*
+*Verde: plaza libre. Naranja: plaza ocupada. Cada título lleva el nombre del subset (`parkXXX` o `mixXXX`), su dataset y su split.*
 
 ## Origen
 
@@ -52,9 +52,9 @@ Referencias:
 | ----------------- | --------------------------------------------------------------------------------------- |
 | Imágenes          | 4 648 de 11 datasets                                                                    |
 | Plazas anotadas   | 196 829 (116 380 libres y 80 449 ocupadas)                                              |
-| Plazas truncadas  | 5 400 (el borde de la foto o el recorte corta la plaza y se conserva ≥ 50 % de su área) |
+| Plazas truncadas  | 5 400 (cortadas por el borde de la foto o por el recorte)                               |
 | Plazas con cruz   | 221 (X pintada en el suelo, solo en ACPDS)                                              |
-| Subsets de origen | 22 (`park001`–`park009`: un solo aparcamiento; `mix001`–`mix005`: varios aparcamientos) |
+| Subsets de origen | 22 (`park001`–`park008`: un solo aparcamiento; `mix001`–`mix006`: varios aparcamientos) |
 | Entorno           | 4 190 de exterior y 458 de interior                                                     |
 | Días distintos    | 136, de 2012-09-11 a 2022-11-17 (2 930 fotos con fecha)                                 |
 | Climas            | Overcast (1 107), Rainy (607), Sunny (1 439) y Fog (50); 1 445 imágenes sin clima       |
@@ -83,25 +83,25 @@ Lo que no se sabe es `null`: los datasets de Roboflow casi nunca traen fecha, ho
 | taa-Parking             | park007 | –        |        5 |    – |           305 |             205 | 640×233              |
 | uas-Space-Detection     | mix002  | –        |      650 |    9 |         2 176 |           1 410 | 640×640              |
 | chu-Parking-Area        | mix003  | –        |      222 |    4 |           378 |             199 | 416×416              |
-| nyc-ParkingOccupancy    | park008 | –        |      143 |    – |           195 |             207 | 4000×2250            |
-| ang-My-First-Project    | mix004  | –        |       92 |    1 |           212 |             562 | 1702×1276 y otros 13 |
-| par-Parking-Lot         | park009 | –        |       30 |    – |         3 792 |           8 048 | 1920×1080            |
-| hel-Parking-Lot-Project | mix005  | –        |       73 |    – |           149 |           1 085 | 888×720 y otros 70   |
+| nyc-ParkingOccupancy    | mix004  | –        |      143 |    – |           195 |             207 | 4000×2250            |
+| ang-My-First-Project    | mix005  | –        |       92 |    1 |           212 |             562 | 1702×1276 y otros 13 |
+| par-Parking-Lot         | park008 | –        |       30 |    – |         3 792 |           8 048 | 1920×1080            |
+| hel-Parking-Lot-Project | mix006  | –        |       73 |    – |           149 |           1 085 | 888×720 y otros 70   |
 
-`Original` es el nombre del subset en PKLot y CNRPark-EXT. Un subset `parkXXX` es un único aparcamiento (`park004` son 9 cámaras del mismo aparcamiento) y uno `mixXXX` mezcla aparcamientos distintos, por lo que no tiene `camera`.
+`Original` es el nombre del subset en PKLot y CNRPark-EXT. Un subset `parkXXX` es un único aparcamiento (`park004` son 9 cámaras del mismo aparcamiento) y uno `mixXXX` mezcla aparcamientos distintos, por lo que no tiene `camera` (`null`). En un `parkXXX`, `camera` es el número de cámara (1 si el aparcamiento se ve desde un solo punto).
 
 ### Reparto en train, validation y test
 
-Cada foto lleva su `split`. El reparto se hace por aparcamiento y no por foto, porque las fotos de un mismo aparcamiento se parecen mucho.
+Cada foto lleva su `split`. Un `parkXXX` (un solo aparcamiento) va entero a un único split, porque sus fotos se parecen mucho. Un `mixXXX` mezcla sitios distintos, así que se reparte foto a foto.
 
-| Split        | Qué lo forma                                                                          | Imágenes | % imágenes | Plazas libres | Plazas ocupadas | % libres | % ocupadas |
-| ------------ | ------------------------------------------------------------------------------------- | -------: | ---------: | ------------: | --------------: | -------: | ---------: |
-| `train`      | todos los `parkXXX` salvo `park008`, y el resto de las fotos de los mix               |    3 985 |     85.7 % |       109 845 |          74 312 |   59.6 % |     40.4 % |
-| `validation` | `park008` entero (`nyc-ParkingOccupancy`) y el 22 % de las fotos de `mix002`–`mix005` |      370 |      8.0 % |           675 |             761 |   47.0 % |     53.0 % |
-| `test`       | `mix001` entero (ACPDS)                                                               |      293 |      6.3 % |         5 860 |           5 376 |   52.2 % |     47.8 % |
+| Split        | Qué lo forma                                                                        | Imágenes | % imágenes | Plazas libres | Plazas ocupadas | % libres | % ocupadas |
+| ------------ | ----------------------------------------------------------------------------------- | -------: | ---------: | ------------: | --------------: | -------: | ---------: |
+| `train`      | los `parkXXX` salvo `park005`, y el resto de las fotos de los mix                   |    3 988 |     85.8 % |       106 538 |          71 079 |   60.0 % |     40.0 % |
+| `validation` | `park005` entero (250 fotos) y el 10 % de las fotos de cada mix (`mix002`–`mix006`) |      367 |      7.9 % |         3 982 |           3 994 |   49.9 % |     50.1 % |
+| `test`       | `mix001` entero (ACPDS)                                                             |      293 |      6.3 % |         5 860 |           5 376 |   52.2 % |     47.8 % |
 
-- Un `parkXXX` va entero a un solo split: el modelo no ve en `train` ningún aparcamiento de `validation` ni de `test`.
-- De los mix se pasa a `validation` solo una parte, elegida foto a foto para que `validation` quede cerca de un 50 % de plazas libres y ocupadas, porque son fotos de aparcamientos distintos que también están en `train`.
+- `test` es ACPDS entero y `park005` es un aparcamiento entero de `validation`: el modelo no ve en `train` ninguna foto de ellos.
+- Las fotos de los mixes se eligen una a una entre todos a la vez, cada vez la que acerca más `validation` al 50 % de plazas libres.
 
 ### Estructura
 
@@ -180,7 +180,7 @@ Cada imagen (`images`):
 - `split`: `train`, `validation` o `test`.
 - `environment_id`: siempre tiene valor (exterior o interior).
 - `date`, `hour`: `null` si el nombre de la foto no los dice.
-- `time_of_day_id`: `morning` de 6 a 10 h, `midday` de 11 a 15 h, `afternoon` de 16 a 19 h y `night` de 20 a 5 h. Sin hora, solo es `night` si la foto lleva esa etiqueta, y el resto es `null`.
+- `time_of_day_id`: `morning` de 6 a 10 h, `midday` de 11 a 15 h, `afternoon` de 16 a 19 h y `night` de 20 a 5 h. Sin hora, la franja sale de la etiqueta de la foto cuando la tiene (`night` en ACPDS y ACMPS, `midday` en `taa-Parking`); si no, es `null`.
 - `climate_id`: `null` si no se sabe.
 - `condition_ids`: etiquetas de escena. Vacío casi siempre fuera de CNRPark-EXT, ACPDS y ACMPS.
 - `original`: de dónde sale la foto. `file_name` es el nombre de la foto en el dataset de origen. `crop = [x, y, w, h]` es el recorte aplicado, en coordenadas de la foto original, y es `null` si no se recorta.
@@ -228,7 +228,7 @@ Las casillas a 0 indican condiciones que el modelo no verá en ese subset.
 
 ### Condiciones
 
-Imágenes con cada etiqueta de escena, por dataset. El clima (con `Fog`) está en `climate_id` y la noche en `time_of_day_id`, no aquí.
+Imágenes con cada etiqueta de escena, por dataset.
 
 ![Imágenes por condición](assets/conditions.png)
 
@@ -287,11 +287,11 @@ Si `annotations.json` está mal formado, la carga lanza `SchemaError`, `Integrit
 
 Solo sobre `train`: `validation` y `test` no se aumentan. Valores de partida en `AUGMENTATION`:
 
-| Técnica | Valor | Para qué |
-| --- | --- | --- |
-| Mosaic | probabilidad 0,3 | cambia el entorno de cada plaza, útil con cámaras fijas que repiten siempre el mismo encuadre |
-| Cutout | probabilidad 0,55 por plaza, solo en fotos con 10 plazas o más | tapa plazas enteras y quita su etiqueta, para que el modelo no memorice la disposición |
-| Brillo y desenfoque | siempre | interiores con luz artificial, y noche y niebla, que son pocas fotos |
+| Técnica             | Valor                                                          | Para qué                                                                                      |
+| ------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Mosaic              | probabilidad 0,3                                               | cambia el entorno de cada plaza, útil con cámaras fijas que repiten siempre el mismo encuadre |
+| Cutout              | probabilidad 0,55 por plaza, solo en fotos con 10 plazas o más | tapa plazas enteras y quita su etiqueta, para que el modelo no memorice la disposición        |
+| Brillo y desenfoque | siempre                                                        | interiores con luz artificial, y noche y niebla, que son pocas fotos                          |
 
 ```python
 from meta_pklot_mini_aug import AUGMENTATION, augment, cutout, to_boxes

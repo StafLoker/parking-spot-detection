@@ -3,6 +3,7 @@
 #############
 
 data/
+temp/
 temp_data/
 temp_result/
 .env

@@ -13,28 +13,33 @@ tags:
   - parking-lot
   - occupancy-recognition
   - coco
-source_datasets:
-  - DSBD-Research/MetaPKLot-Dataset
 ---
 
 # Meta-PKLot-mini
 
-Subconjunto reducido y ampliado de [MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset), preparado para detectar plazas de aparcamiento libres y ocupadas. Son 4 993 imágenes de cuatro datasets (PKLot, CNRPark-EXT, ACPDS y ACMPS) con 259 568 plazas anotadas, en formato COCO. Versión 2.0.
+Dataset para detectar plazas de aparcamiento libres y ocupadas, en formato COCO. Reúne 4 648 fotos de 11 datasets públicos (PKLot, CNRPark-EXT, ACPDS, ACMPS y siete de Roboflow Universe) con 196 829 plazas anotadas. Cada foto lleva su reparto en `train`, `validation` o `test`. Versión 3.0.
 
 ![Una imagen por subset, con sus plazas](assets/example_photos.png)
 
-*Verde: plaza libre. Naranja: plaza ocupada. Línea discontinua: plaza truncada por el recorte.*
+*Verde: plaza libre. Naranja: plaza ocupada. Línea discontinua: plaza cortada por el borde de la foto o por el recorte. Cada título lleva el nombre del subset (`parkXXX` o `mixXXX`), su dataset y su split.*
 
 ## Origen
 
-| Dataset     | Qué aporta                                        | Licencia   | Fuente                                                                       |
-| ----------- | ------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| PKLot       | 3 aparcamientos con cámara fija                   | CC BY 4.0  | [MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset) |
-| CNRPark-EXT | 9 cámaras en un mismo aparcamiento                | ODbL v1.0  | [MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset) |
-| ACPDS       | 293 fotos de un aparcamiento hechas con una GoPro | MIT        | [Eighonet/parking-research](https://github.com/Eighonet/parking-research)    |
-| ACMPS       | 2 aparcamientos, fotos de 1280×800 y 1280×736     | No se sabe | [Eighonet/parking-research](https://github.com/Eighonet/parking-research)    |
+| Dataset                 | Fotos | Licencia   | Fuente                                                                                                                                                          |
+| ----------------------- | ----: | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PKLot                   | 1 050 | CC BY 4.0  | [MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset)                                                                                    |
+| CNRPark-EXT             | 1 440 | ODbL v1.0  | [MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset)                                                                                    |
+| ACPDS                   |   293 | MIT        | [Eighonet/parking-research](https://github.com/Eighonet/parking-research)                                                                                       |
+| ACMPS                   |   650 | No se sabe | [Eighonet/parking-research](https://github.com/Eighonet/parking-research)                                                                                       |
+| taa-Parking             |     5 | CC BY 4.0  | [Roboflow Universe: taahaa/parking-9iiqh](https://universe.roboflow.com/taahaa/parking-9iiqh)                                                                   |
+| uas-Space-Detection     |   650 | CC BY 4.0  | [Roboflow Universe: uasml-heuvm/space-detection-pwnni](https://universe.roboflow.com/uasml-heuvm/space-detection-pwnni)                                         |
+| chu-Parking-Area        |   222 | MIT        | [Roboflow Universe: chungneung-lee/parking-area-envyz](https://universe.roboflow.com/chungneung-lee/parking-area-envyz)                                         |
+| nyc-ParkingOccupancy    |   143 | CC BY 4.0  | [Roboflow Universe: nycu-7eryh/parkingoccupancy](https://universe.roboflow.com/nycu-7eryh/parkingoccupancy)                                                     |
+| ang-My-First-Project    |    92 | CC BY 4.0  | [Roboflow Universe: angusliu/my-first-project-jy7p9](https://universe.roboflow.com/angusliu/my-first-project-jy7p9)                                             |
+| par-Parking-Lot         |    30 | CC BY 4.0  | [Roboflow Universe: parking-lot-mttit/parking-lot-egjcr](https://universe.roboflow.com/parking-lot-mttit/parking-lot-egjcr)                                     |
+| hel-Parking-Lot-Project |    73 | CC BY 4.0  | [Roboflow Universe: hello-world-allison-kanabay/parking-lot-project-akaxh](https://universe.roboflow.com/hello-world-allison-kanabay/parking-lot-project-akaxh) |
 
-[MetaPKLot](https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset) unifica y reanota PKLot, CNRPark-EXT y PLds. Aquí solo se usan las anotaciones de plazas (`original/spots`) de PKLot y CNRPark-EXT. ACPDS y ACMPS son las versiones procesadas del repositorio [Eighonet/parking-research](https://github.com/Eighonet/parking-research). Ese mismo repositorio aporta las etiquetas de escena de CNRPark-EXT (`Glare`, `Occlusion_car`, `Occlusion_tree` y `Fog`).
+PKLot, CNRPark-EXT, ACPDS y ACMPS salen de [Meta-PKLot-mini 2.0](https://huggingface.co/datasets/StafLoker/Meta-PKLot-mini). Los siete de Roboflow se usan sin data augmentation; cuatro de ellos (`taa-Parking`, `nyc-ParkingOccupancy`, `ang-My-First-Project` y `hel-Parking-Lot-Project`) se descargan de una copia propia en Roboflow, porque el original solo ofrece versiones con augmentation. Cada dataset guarda en `annotations.json` su enlace original (`url`) y el de descarga (`download_url`).
 
 Referencias:
 
@@ -43,63 +48,88 @@ Referencias:
 
 ## Contenido
 
-| Propiedad         | Valor                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| Imágenes          | 4 993 (1 600 de PKLot, 1 800 de CNRPark-EXT, 293 de ACPDS y 1 300 de ACMPS)            |
-| Plazas anotadas   | 259 568 (121 009 libres y 138 559 ocupadas)                                            |
-| Plazas truncadas  | 8 100 (el recorte corta la plaza y se conserva ≥ 50 % de su área)                      |
-| Plazas con cruz   | 221 (X pintada en el suelo, solo en ACPDS)                                             |
-| Subsets de origen | 15 (3 de PKLot, 9 cámaras de CNRPark-EXT, 1 de ACPDS y 2 de ACMPS)                     |
-| Días distintos    | 123, de 2012-09-11 a 2016-02-12 (ACPDS y ACMPS no tienen fecha)                        |
-| Climas            | Overcast (1 529), Rainy (825), Sunny (2 070) y Fog (50); 519 imágenes sin clima        |
-| Franjas horarias  | morning (1 199), midday (1 503), afternoon (651) y night (87); 1 553 sin franja        |
-| Condiciones       | Occlusion_tree (1 409), Perspective_distortion (293), Occlusion_car (111) y Glare (33) |
+| Propiedad         | Valor                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| Imágenes          | 4 648 de 11 datasets                                                                    |
+| Plazas anotadas   | 196 829 (116 380 libres y 80 449 ocupadas)                                              |
+| Plazas truncadas  | 5 400 (el borde de la foto o el recorte corta la plaza y se conserva ≥ 50 % de su área) |
+| Plazas con cruz   | 221 (X pintada en el suelo, solo en ACPDS)                                              |
+| Subsets de origen | 22 (`park001`–`park009`: un solo aparcamiento; `mix001`–`mix005`: varios aparcamientos) |
+| Entorno           | 4 190 de exterior y 458 de interior                                                     |
+| Días distintos    | 136, de 2012-09-11 a 2022-11-17 (2 930 fotos con fecha)                                 |
+| Climas            | Overcast (1 107), Rainy (607), Sunny (1 439) y Fog (50); 1 445 imágenes sin clima       |
+| Franjas horarias  | morning (986), midday (1 344), afternoon (570) y night (72); 1 676 sin franja           |
+| Condiciones       | Occlusion_tree (1 137), Perspective_distortion (293), Occlusion_car (102) y Glare (14)  |
 
-| Dataset     | Subset    | Imágenes | Días | Plazas libres | Plazas ocupadas | Tamaño de imagen |
-| ----------- | --------- | -------: | ---: | ------------: | --------------: | ---------------- |
-| PKLot       | pucpr     |      300 |   37 |        32 375 |          26 125 | 1280×580         |
-| PKLot       | ufpr04    |      730 |   30 |        14 488 |          11 934 | 1280×720         |
-| PKLot       | ufpr05    |      570 |   33 |        11 322 |          14 898 | 1280×720         |
-| CNRPark-EXT | camera1   |      200 |   23 |         3 136 |           3 864 | 922×592          |
-| CNRPark-EXT | camera2   |      200 |   23 |           776 |           1 224 | 1000×750         |
-| CNRPark-EXT | camera3   |      200 |   23 |         2 067 |           2 533 | 1000×750         |
-| CNRPark-EXT | camera4   |      200 |   23 |         4 104 |           4 496 | 1000×750         |
-| CNRPark-EXT | camera5   |      200 |   23 |         5 471 |           5 529 | 1000×750         |
-| CNRPark-EXT | camera6   |      200 |   23 |         5 740 |           5 260 | 1000×750         |
-| CNRPark-EXT | camera7   |      200 |   23 |         5 591 |           5 009 | 1000×750         |
-| CNRPark-EXT | camera8   |      200 |   23 |         5 231 |           5 769 | 1000×750         |
-| CNRPark-EXT | camera9   |      200 |   23 |         3 684 |           3 716 | 825×750          |
-| ACPDS       | acpds     |      293 |    – |         5 860 |           5 376 | 1280×960         |
-| ACMPS       | parking01 |      650 |    – |         4 214 |          15 286 | 641×281          |
-| ACMPS       | parking02 |      650 |    – |        16 950 |          27 540 | 1158×470         |
+Lo que no se sabe es `null`: los datasets de Roboflow casi nunca traen fecha, hora ni clima.
 
-El tamaño es el de la imagen ya recortada: cada subset tiene un único tamaño.
+| Dataset                 | Subset  | Original | Imágenes | Días | Plazas libres | Plazas ocupadas | Tamaño de imagen     |
+| ----------------------- | ------- | -------- | -------: | ---: | ------------: | --------------: | -------------------- |
+| PKLot                   | park001 | pucpr    |      200 |   37 |        26 729 |          12 271 | 1280×580             |
+| PKLot                   | park002 | ufpr04   |      500 |   30 |        12 664 |           5 462 | 1280×720             |
+| PKLot                   | park003 | ufpr05   |      350 |   33 |        10 723 |           5 377 | 1280×720             |
+| CNRPark-EXT             | park004 | camera1  |      160 |   23 |         3 074 |           2 526 | 922×592              |
+| CNRPark-EXT             | park004 | camera2  |      160 |   23 |           764 |             836 | 1000×750             |
+| CNRPark-EXT             | park004 | camera3  |      160 |   23 |         2 064 |           1 616 | 1000×750             |
+| CNRPark-EXT             | park004 | camera4  |      160 |   23 |         3 999 |           2 881 | 1000×750             |
+| CNRPark-EXT             | park004 | camera5  |      160 |   23 |         5 319 |           3 481 | 1000×750             |
+| CNRPark-EXT             | park004 | camera6  |      160 |   23 |         5 516 |           3 284 | 1000×750             |
+| CNRPark-EXT             | park004 | camera7  |      160 |   23 |         5 393 |           3 087 | 1000×750             |
+| CNRPark-EXT             | park004 | camera8  |      160 |   23 |         5 200 |           3 600 | 1000×750             |
+| CNRPark-EXT             | park004 | camera9  |      160 |   23 |         3 517 |           2 403 | 825×750              |
+| ACPDS                   | mix001  | –        |      293 |    – |         5 860 |           5 376 | 1280×960             |
+| ACMPS                   | park005 | –        |      250 |    – |         3 668 |           3 832 | 641×281              |
+| ACMPS                   | park006 | –        |      400 |    – |        14 683 |          12 701 | 1158×470             |
+| taa-Parking             | park007 | –        |        5 |    – |           305 |             205 | 640×233              |
+| uas-Space-Detection     | mix002  | –        |      650 |    9 |         2 176 |           1 410 | 640×640              |
+| chu-Parking-Area        | mix003  | –        |      222 |    4 |           378 |             199 | 416×416              |
+| nyc-ParkingOccupancy    | park008 | –        |      143 |    – |           195 |             207 | 4000×2250            |
+| ang-My-First-Project    | mix004  | –        |       92 |    1 |           212 |             562 | 1702×1276 y otros 13 |
+| par-Parking-Lot         | park009 | –        |       30 |    – |         3 792 |           8 048 | 1920×1080            |
+| hel-Parking-Lot-Project | mix005  | –        |       73 |    – |           149 |           1 085 | 888×720 y otros 70   |
+
+`Original` es el nombre del subset en PKLot y CNRPark-EXT. Un subset `parkXXX` es un único aparcamiento (`park004` son 9 cámaras del mismo aparcamiento) y uno `mixXXX` mezcla aparcamientos distintos, por lo que no tiene `camera`.
+
+### Reparto en train, validation y test
+
+Cada foto lleva su `split`. El reparto se hace por aparcamiento y no por foto, porque las fotos de un mismo aparcamiento se parecen mucho.
+
+| Split        | Qué lo forma                                                                          | Imágenes | % imágenes | Plazas libres | Plazas ocupadas | % libres | % ocupadas |
+| ------------ | ------------------------------------------------------------------------------------- | -------: | ---------: | ------------: | --------------: | -------: | ---------: |
+| `train`      | todos los `parkXXX` salvo `park008`, y el resto de las fotos de los mix               |    3 985 |     85.7 % |       109 845 |          74 312 |   59.6 % |     40.4 % |
+| `validation` | `park008` entero (`nyc-ParkingOccupancy`) y el 22 % de las fotos de `mix002`–`mix005` |      370 |      8.0 % |           675 |             761 |   47.0 % |     53.0 % |
+| `test`       | `mix001` entero (ACPDS)                                                               |      293 |      6.3 % |         5 860 |           5 376 |   52.2 % |     47.8 % |
+
+- Un `parkXXX` va entero a un solo split: el modelo no ve en `train` ningún aparcamiento de `validation` ni de `test`.
+- De los mix se pasa a `validation` solo una parte, elegida foto a foto para que `validation` quede cerca de un 50 % de plazas libres y ocupadas, porque son fotos de aparcamientos distintos que también están en `train`.
 
 ### Estructura
 
 ```text
 Meta-PKLot-mini/
-├── annotations.json   # COCO único con las 4 993 imágenes
-├── images/            # 00001.jpg ... 04993.jpg (nombre = id COCO de la imagen)
-├── assets/            # figuras de este README
-└── tools/             # librería de lectura, adaptador de PyTorch y notebook que genera el dataset
+├── annotations.json          # COCO único con las 4 648 imágenes
+├── annotations.schema.json   # JSON Schema de annotations.json
+├── images/                   # 00001.jpg ... 04648.jpg (nombre = id COCO de la imagen)
+├── assets/                   # figuras de este README
+└── tools/                    # librería de lectura, preprocesado y data augmentation opcionales
 ```
 
 ### Formato de las anotaciones
 
-JSON tipo COCO con un esquema propio. Dataset, subset, clima, franja horaria, condiciones y tipo de plaza son listas de consulta, y cada imagen o plaza guarda solo el id. Todos los ids empiezan en 1.
+JSON tipo COCO con un esquema propio, descrito en `annotations.schema.json` (JSON Schema, versión 2020-12). Dataset, subset, entorno, clima, franja horaria, condiciones y tipo de plaza son listas de consulta, y cada imagen o plaza guarda solo el id. Todos los ids empiezan en 1.
 
 ```json
 {
-  "info": {},          // descripción, versión (2.0) y origen
+  "info": {},          // descripción, versión (3.0) y origen
   "licenses": [],      // CC BY 4.0, ODbL v1.0, MIT, not stated
   "categories": [],    // 1 = empty, 2 = occupied
+  "environments": [],  // 1 outdoor, 2 indoor
   "climates": [],      // 1 Overcast, 2 Rainy, 3 Sunny, 4 Fog (el Cloudy de PKLot es Overcast)
   "times_of_day": [],  // 1 morning, 2 midday, 3 afternoon, 4 night
   "conditions": [],    // 1 Glare, 2 Occlusion_car, 3 Occlusion_tree, 4 Perspective_distortion
   "spot_types": [],    // 1 normal, 2 cross (X pintada en el suelo)
-  "datasets": [],      // PKLot, CNRPark-EXT, ACPDS y ACMPS, con licencia y enlaces
-  "subsets": [],       // parking y número de cámara
+  "datasets": [],      // los 11 datasets de origen, con licencia y enlaces
+  "subsets": [],       // parkXXX (un aparcamiento) o mixXXX (varios), con su nombre original y cámara
   "images": [],
   "annotations": []
 }
@@ -112,12 +142,15 @@ Listas de consulta. `images[].subset_id` apunta a `subsets`, `subsets[].dataset_
   {"id": 1, "name": "PKLot", "license_id": 1,
    "url": "https://web.inf.ufpr.br/vri/databases/parking-lot-database/",
    "download_url": "https://huggingface.co/datasets/DSBD-Research/MetaPKLot-Dataset"},
+  {"id": 8, "name": "nyc-ParkingOccupancy", "license_id": 1,
+   "url": "https://universe.roboflow.com/nycu-7eryh/parkingoccupancy",
+   "download_url": "https://universe.roboflow.com/stafloker/parkingoccupancy-inie6"},
   ...
 ],
 "subsets": [
-  {"id": 1, "dataset_id": 1, "parking": "pucpr", "camera": 1},
-  {"id": 4, "dataset_id": 2, "parking": "CNRPark-EXT", "camera": 1},
-  {"id": 14, "dataset_id": 4, "parking": "parking01", "camera": 1}
+  {"id": 1,  "dataset_id": 1, "parking": "park001", "original": "pucpr",   "camera": 1},
+  {"id": 4,  "dataset_id": 2, "parking": "park004", "original": "camera1", "camera": 1},
+  {"id": 13, "dataset_id": 3, "parking": "mix001",  "original": null,      "camera": null}
 ]
 ```
 
@@ -129,6 +162,8 @@ Cada imagen (`images`):
   "file_name": "images/00001.jpg",
   "width": 922, "height": 592,
   "subset_id": 4,
+  "split": "train",
+  "environment_id": 1,
   "date": "2015-12-19", "hour": 9,
   "time_of_day_id": 1,
   "climate_id": 1,
@@ -142,11 +177,13 @@ Cada imagen (`images`):
 
 - `file_name`: ruta relativa a la raíz del dataset.
 - `subset_id`: el dataset se obtiene de `subsets[].dataset_id`.
-- `date`, `hour`: `null` en ACPDS y ACMPS.
-- `time_of_day_id`: `morning` de 6 a 10 h, `midday` de 11 a 15 h, `afternoon` de 16 a 19 h y `night` de 20 a 5 h. En ACPDS y ACMPS no hay hora: solo es `night` si la foto lleva esa etiqueta, y el resto es `null`.
-- `climate_id`: `null` si la foto de ACPDS o ACMPS no trae clima.
-- `condition_ids`: etiquetas de escena. Vacío en PKLot.
-- `original`: de dónde sale la imagen. `file_name` es la ruta de la foto en el dataset de origen. `crop = [x, y, w, h]` es el recorte aplicado, en coordenadas de la imagen original, y es `null` en ACPDS, que no se recorta.
+- `split`: `train`, `validation` o `test`.
+- `environment_id`: siempre tiene valor (exterior o interior).
+- `date`, `hour`: `null` si el nombre de la foto no los dice.
+- `time_of_day_id`: `morning` de 6 a 10 h, `midday` de 11 a 15 h, `afternoon` de 16 a 19 h y `night` de 20 a 5 h. Sin hora, solo es `night` si la foto lleva esa etiqueta, y el resto es `null`.
+- `climate_id`: `null` si no se sabe.
+- `condition_ids`: etiquetas de escena. Vacío casi siempre fuera de CNRPark-EXT, ACPDS y ACMPS.
+- `original`: de dónde sale la foto. `file_name` es el nombre de la foto en el dataset de origen. `crop = [x, y, w, h]` es el recorte aplicado, en coordenadas de la foto original, y es `null` si no se recorta.
 
 Cada anotación (`annotations`):
 
@@ -163,41 +200,41 @@ Cada anotación (`annotations`):
 }
 ```
 
-- `segmentation`: polígono de la plaza, en coordenadas del recorte.
+- `segmentation`: polígono de la plaza, en coordenadas de la foto. En los datasets de Roboflow que solo traen caja es la propia `bbox`.
 - `bbox`: `[x, y, ancho, alto]`, con `(x, y)` en la esquina superior izquierda.
 - `area`: área del polígono.
-- `truncated`: 1 si el recorte cortó la plaza.
+- `truncated`: 1 si el borde de la foto o el recorte cortó la plaza.
 - `spot_type_id`: `2` (`cross`) para las plazas con una X pintada en el suelo.
 
 ## Análisis
 
 ### Balance de clases
 
-Hay un 47 % de plazas libres y un 53 % de ocupadas. Salvo `parking01` de ACMPS, con un 78 % de plazas ocupadas, todos los subsets tienen entre un 45 % y un 62 % de ocupadas.
+Hay un 59 % de plazas libres y un 41 % de ocupadas.
 
 ![Porcentaje de plazas libres y ocupadas por subset](assets/class_balance.png)
 
 ### Ocupación según franja horaria y clima
 
-Se recogen ocupaciones distintas a lo largo del día y con distinto clima. En CNRPark-EXT sube de un 35 % por la mañana a un 65 % al mediodía, y en PKLot de un 44 % a un 53 %. `sin etiqueta` agrupa las imágenes sin franja horaria o sin clima (ACPDS y ACMPS).
+Porcentaje de plazas ocupadas en cada condición, por dataset. `sin etiqueta` agrupa las fotos sin franja horaria o sin clima, que son la mayoría de las de los datasets de Roboflow.
 
 ![Ocupación por franja horaria y clima](assets/occupancy.png)
 
 ### Imágenes por subset, franja y clima
 
-Las casillas a 0 indican condiciones que el modelo no verá en ese subset. Por ejemplo, PKLot no tiene `Fog` y CNRPark-EXT no tiene `night`. ACPDS y ACMPS no tienen hora, así que sus imágenes caen en `sin etiqueta` salvo las de noche.
+Las casillas a 0 indican condiciones que el modelo no verá en ese subset.
 
 ![Imágenes por subset, franja y clima](assets/coverage.png)
 
 ### Condiciones
 
-Imágenes con cada etiqueta de escena, por dataset. Una imagen puede tener varias. El clima (con `Fog`) está en `climate_id` y la noche en `time_of_day_id`, no aquí.
+Imágenes con cada etiqueta de escena, por dataset. El clima (con `Fog`) está en `climate_id` y la noche en `time_of_day_id`, no aquí.
 
 ![Imágenes por condición](assets/conditions.png)
 
 ### Tamaño de las plazas
 
-Ancho y alto de la `bbox` en píxeles. La mediana va de 71×57 en PKLot a 125×52 en ACMPS, y ACPDS tiene la mayor dispersión (ancho del percentil 5 al 95 entre 41 y 281 px).
+Ancho y alto de la `bbox` en píxeles, en escala logarítmica.
 
 ![Tamaño de las bbox](assets/spot_sizes.png)
 
@@ -207,37 +244,13 @@ Plazas recortadas por su `bbox`.
 
 ![Plazas libres y ocupadas](assets/spot_crops.png)
 
-## Procesamiento aplicado
-
-1. **Filtrado.** Se quita PLds (sin imágenes) y las imágenes sin plazas anotadas.
-2. **Reparto.**
-   - CNRPark-EXT: 200 imágenes por cámara (1 800).
-   - PKLot: 300 de `pucpr`, 730 de `ufpr04` y 570 de `ufpr05` (1 600), porque `pucpr` tiene 195 plazas por imagen frente a unas 36 y 46.
-   - ACPDS: las 293 fotos.
-   - ACMPS: 650 de cada aparcamiento (1 300 de 13 101).
-3. **Muestreo estratificado.** En PKLot y CNRPark-EXT se toma, dentro de cada subset, la misma fracción de cada combinación de día, franja horaria y clima, con `random_state=99`. La muestra conserva la proporción de plazas ocupadas y el reparto por franja del original. ACMPS no tiene fecha ni hora. Se toman casi enteras las etiquetas de clima escasas, el resto son fotos sin etiqueta, y dentro de cada grupo se reparte la muestra entre los días de la marca de tiempo del zip, para no coger fotos casi iguales.
-4. **Etiquetas de escena.**
-   - CNRPark-EXT: `Glare`, `Occlusion_car` y `Occlusion_tree` pasan a `condition_ids`, y `Fog` a `climate_id`. Las etiquetas se emparejan con las imágenes por el contenido del fichero (SHA-1), porque sus nombres se repiten entre cámaras. Se ignoran `Night` y las etiquetas de clima del zip.
-   - ACPDS y ACMPS: clima y escena salen de sus ficheros de etiquetas. Las 4 fotos `Infrared` de ACMPS no se usan.
-   - ACPDS: las plazas con una X pintada se marcaron a mano y pasan al tipo `cross`.
-5. **Recorte.** Cada imagen se recorta a una región con plazas anotadas, porque fuera hay plazas sin anotar que el detector aprendería como fondo.
-   - MetaPKLot: su `annotationsRectangle`.
-   - ACMPS: un rectángulo por aparcamiento, dibujado a mano y común a todas sus fotos.
-   - ACPDS: no se recorta. Sus fotos se reducen a 1280 px de lado mayor.
-6. **Normalización de las anotaciones.**
-   - Las coordenadas se desplazan al origen del recorte.
-   - El polígono se recorta al borde (Sutherland–Hodgman) y la plaza se marca `truncated = 1`. Si queda menos del 50 % de su área, se descarta.
-   - `bbox` y `area` se recalculan desde el polígono, con float de 2 decimales.
-   - Las categorías pasan a 1-based (el 0 queda para el fondo, como esperan torchvision y Faster R-CNN) y los ids a secuenciales.
-   - Se descartan `car_id`, `best_rotated_rect`, el id original de cada plaza y el id original de cada imagen (`original.file_name` ya la identifica).
-
-El notebook que genera el dataset es `tools/PIC_Proyecto_Dataset_Mini.ipynb`.
-
 ## Uso
 
 ### Con la librería de `tools/`
 
-`meta_pklot_mini.py` lee y valida el dataset (solo usa la biblioteca estándar y Pillow). `meta_pklot_mini_torch.py` lo adapta a PyTorch.
+- `meta_pklot_mini.py` lee y valida el dataset: la estructura contra `annotations.schema.json` (necesita `jsonschema`), y después las referencias entre tablas, la geometría y las fotos (necesita Pillow).
+- `meta_pklot_mini_prep.py` es opcional: preprocesa todas las fotos una sola vez (necesita OpenCV). Las anotaciones siguen valiendo, porque el tamaño no cambia.
+- `meta_pklot_mini_aug.py` es opcional: data augmentation que transforma los polígonos de las plazas con la foto (rotación, perspectiva, inclinación, flip, brillo, desenfoque, mosaic y cutout). Necesita numpy y OpenCV.
 
 ```python
 import sys
@@ -250,30 +263,42 @@ path = snapshot_download(
 )
 sys.path.insert(0, f'{path}/tools')
 
-from meta_pklot_mini import MetaPKLotMini, split_photos
+from meta_pklot_mini import MetaPKLotMini
 
 ds = MetaPKLotMini(path)                          # valida el JSON y las imágenes al cargar
+train = ds.photos(split='train')                  # las fotos de cada split
+validation = ds.photos(split='validation')
+test = ds.photos(split='test')
+indoor = ds.photos(environment='indoor')          # los filtros se combinan
 photos = ds.photos(dataset='PKLot', climate='Sunny')
 photo = ds.photo(1)                               # por id COCO
 photo.image(), photo.spots                        # imagen PIL y plazas (label, bbox, polygon...)
-
-train, test = split_photos(ds, test_size=0.2)     # sin fuga: las fotos de un mismo día van juntas
 ```
 
 ```python
-from torch.utils.data import DataLoader
-from torchvision.transforms import v2
-from meta_pklot_mini_torch import DetectionDataset, SpotDataset, detection_collate
+from meta_pklot_mini_prep import preprocess_dataset
 
-# detección (Faster R-CNN...): num_classes = len(DetectionDataset.classes) = 3
-DataLoader(DetectionDataset(train), batch_size=4, collate_fn=detection_collate)
-
-# clasificación de plazas recortadas: 0 = empty, 1 = occupied
-spots = SpotDataset(train, transform=v2.Resize((64, 64)))
-DataLoader(spots, batch_size=64, shuffle=True)    # spots.targets sirve para un sampler
+preprocess_dataset(path, 'Meta-PKLot-mini-prep')  # copia preprocesada, con su annotations.json
 ```
 
 Si `annotations.json` está mal formado, la carga lanza `SchemaError`, `IntegrityError`, `GeometryError` o `ImageFileError` con la lista de problemas.
+
+### Data augmentation
+
+Solo sobre `train`: `validation` y `test` no se aumentan. Valores de partida en `AUGMENTATION`:
+
+| Técnica | Valor | Para qué |
+| --- | --- | --- |
+| Mosaic | probabilidad 0,3 | cambia el entorno de cada plaza, útil con cámaras fijas que repiten siempre el mismo encuadre |
+| Cutout | probabilidad 0,55 por plaza, solo en fotos con 10 plazas o más | tapa plazas enteras y quita su etiqueta, para que el modelo no memorice la disposición |
+| Brillo y desenfoque | siempre | interiores con luz artificial, y noche y niebla, que son pocas fotos |
+
+```python
+from meta_pklot_mini_aug import AUGMENTATION, augment, cutout, to_boxes
+
+photo, polygons, keep = augment(photo, polygons, AUGMENTATION, rng)   # rng: np.random.default_rng(seed)
+photo, keep2 = cutout(photo, polygons, AUGMENTATION, rng)
+```
 
 ### Solo el JSON
 
@@ -281,15 +306,16 @@ Si `annotations.json` está mal formado, la carga lanza `SchemaError`, `Integrit
 import json
 
 coco = json.load(open(f'{path}/annotations.json'))
+train_ids = [im['id'] for im in coco['images'] if im['split'] == 'train']
 ```
 
 ## Licencia
 
 Meta-PKLot-mini mezcla recursos con condiciones distintas, por lo que usa `license: other`:
 
-- **PKLot:** Creative Commons Attribution 4.0 International (CC BY 4.0).
+- **PKLot, `taa-Parking`, `uas-Space-Detection`, `nyc-ParkingOccupancy`, `ang-My-First-Project`, `par-Parking-Lot` y `hel-Parking-Lot-Project`:** Creative Commons Attribution 4.0 International (CC BY 4.0).
 - **CNRPark-EXT:** Open Data Commons Open Database License (ODbL) v1.0.
-- **ACPDS:** MIT.
+- **ACPDS y `chu-Parking-Area`:** MIT.
 - **ACMPS:** no se sabe la licencia de los datos.
 
 Consulta las condiciones de cada dataset original antes de reutilizar las imágenes. El `subset_id` de cada imagen indica a qué dataset pertenece y `datasets[].license_id`, su licencia.

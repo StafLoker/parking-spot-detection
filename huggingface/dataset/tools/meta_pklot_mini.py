@@ -1,13 +1,14 @@
-"""Validated reader for Meta-PKLot-mini. Standard library only; Pillow is imported
-when needed (checking image sizes, opening images). Data comes out as plain, immutable
-types so any framework can use it; the PyTorch adapter lives in meta_pklot_mini_torch.
+"""Validated reader for Meta-PKLot-mini 3.0. Needs `jsonschema` (the structure is checked
+against annotations.schema.json); Pillow is imported when needed (checking image sizes,
+opening images). Data comes out as plain, immutable types so any framework can use it.
 
-    from meta_pklot_mini import MetaPKLotMini, split_photos
+    from meta_pklot_mini import MetaPKLotMini
 
     ds = MetaPKLotMini('Meta-PKLot-mini')              # validates everything on load
     ds.photos(dataset='PKLot', climate='Sunny')         # filters are keyword-only
     ds.photo(1)                                         # by COCO image id
-    train, test = split_photos(ds, test_size=0.2)       # leak-free by day
+    train = ds.photos(split='train')                    # the split of every photo is in the data
+    validation = ds.photos(split='validation', environment='indoor')
 
     for photo in train:
         for spot in photo.spots:
@@ -17,19 +18,16 @@ from __future__ import annotations
 
 import json
 import math
-import random
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date as Date
 from pathlib import Path
 from typing import TYPE_CHECKING
-from collections.abc import Iterable
 
 if TYPE_CHECKING:
     from PIL import Image
 
 __all__ = [
-    'MetaPKLotMini', 'Photo', 'Spot', 'split_photos',
+    'MetaPKLotMini', 'Photo', 'Spot', 'SPLITS',
     'DatasetError', 'AnnotationsNotFoundError', 'SchemaError', 'IntegrityError',
     'GeometryError', 'ImageFileError', 'UnknownNameError',
 ]
@@ -37,16 +35,10 @@ __all__ = [
 _ERRORS_SHOWN = 10
 # Coordinates are rounded to 2 decimals, so exact comparisons would reject good data.
 _COORD_TOL = 0.02
-_LOOKUPS = ('categories', 'climates', 'times_of_day',
+SPLITS = ('train', 'validation', 'test')
+_LOOKUPS = ('categories', 'environments', 'climates', 'times_of_day',
             'conditions', 'spot_types', 'datasets')
-_REQUIRED_KEYS = {
-    'images': {'id', 'file_name', 'width', 'height', 'subset_id', 'date', 'hour',
-               'time_of_day_id', 'climate_id', 'condition_ids', 'original'},
-    'annotations': {'id', 'image_id', 'category_id', 'segmentation', 'area', 'bbox',
-                    'truncated', 'spot_type_id'},
-    'subsets': {'id', 'dataset_id', 'parking', 'camera'},
-    **{name: {'id', 'name'} for name in _LOOKUPS},
-}
+_TABLES = (*_LOOKUPS, 'subsets', 'images', 'annotations')   # the ones whose ids other tables point to
 
 
 class DatasetError(Exception):
@@ -62,11 +54,11 @@ class DatasetError(Exception):
 
 
 class SchemaError(DatasetError):
-    """Unreadable JSON or missing keys."""
+    """Unreadable JSON, or one that does not match `annotations.schema.json`."""
 
 
 class IntegrityError(DatasetError):
-    """Duplicate ids, ids pointing to nothing, out-of-range values."""
+    """Duplicate ids and ids pointing to nothing."""
 
 
 class GeometryError(DatasetError):
@@ -91,116 +83,69 @@ def _fail_on(problems: list[str], error: type[DatasetError]) -> None:
         raise error(problems)
 
 
-def _check_schema(coco: dict) -> None:
-    problems = [f'missing key {k!r}' for k in sorted(
-        set(_REQUIRED_KEYS) - coco.keys())]
+def _check_schema(coco: dict, schema_path: Path) -> None:
+    """Structure, types and ranges of every table, against annotations.schema.json. What
+    points to other tables or depends on several fields is not in the schema: it is checked
+    by `_check_integrity` and `_check_geometry`."""
+    from jsonschema import Draft202012Validator
 
-    if not problems:
-        for table, keys in _REQUIRED_KEYS.items():
-            problems += [
-                f'{table} id={row.get("id")}: missing {sorted(keys - row.keys())}'
-                for row in coco[table]
-                if keys - row.keys()
-            ]
-    if not problems:
-        problems += [
-            f'images id={i["id"]}: original needs file_name and crop'
-            for i in coco['images']
-            if not isinstance(i['original'], dict)
-            or {'file_name', 'crop'} - i['original'].keys()
-        ]
-    _fail_on(problems, SchemaError)
+    if not schema_path.is_file():
+        raise SchemaError([f'{schema_path} does not exist'])
+    schema = json.loads(schema_path.read_text(encoding='utf-8'))
+    validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    errors = sorted(validator.iter_errors(coco), key=lambda e: [str(p) for p in e.path])
+    _fail_on([f'{"/".join(map(str, e.path)) or "<root>"}: {e.message}' for e in errors],
+             SchemaError)
 
 
 def _check_integrity(coco: dict) -> None:
-    problems: list[str] = []
-    ids = {t: Counter(r['id'] for r in coco[t]) for t in _REQUIRED_KEYS}
-    for table, counts in ids.items():
-        problems += [f'{table}: id {i} is duplicated' for i,
-                     n in counts.items() if n > 1]
+    """Duplicate ids and ids that point to a row that does not exist."""
+    ids = {t: Counter(r['id'] for r in coco[t]) for t in _TABLES}
+    problems = [f'{table}: id {i} is duplicated'
+                for table, counts in ids.items() for i, n in counts.items() if n > 1]
 
-    for s in coco['subsets']:
-        if s['dataset_id'] not in ids['datasets']:
-            problems.append(
-                f'subsets id={s["id"]}: dataset_id {s["dataset_id"]} does not exist')
-
-    for i in coco['images']:
-        where = f'images id={i["id"]}'
-        if i['subset_id'] not in ids['subsets']:
-            problems.append(
-                f'{where}: subset_id {i["subset_id"]} does not exist')
-        if i['climate_id'] is not None and i['climate_id'] not in ids['climates']:
-            problems.append(
-                f'{where}: climate_id {i["climate_id"]} does not exist')
-        if i['time_of_day_id'] is not None and i['time_of_day_id'] not in ids['times_of_day']:
-            problems.append(
-                f'{where}: time_of_day_id {i["time_of_day_id"]} does not exist')
-        problems += [
-            f'{where}: condition_id {c} does not exist'
-            for c in i['condition_ids'] if c not in ids['conditions']
-        ]
-        if i['hour'] is not None and not 0 <= i['hour'] <= 23:
-            problems.append(f'{where}: hour {i["hour"]} outside 0-23')
-        if not (isinstance(i['width'], int) and isinstance(i['height'], int)
-                and i['width'] > 0 and i['height'] > 0):
-            problems.append(f'{where}: width/height are not positive integers')
-        if i['date'] is not None:
-            try:
-                Date.fromisoformat(i['date'])
-            except (TypeError, ValueError):
-                problems.append(
-                    f'{where}: date {i["date"]!r} is not ISO YYYY-MM-DD')
-
-    for a in coco['annotations']:
-        where = f'annotations id={a["id"]}'
-        if a['image_id'] not in ids['images']:
-            problems.append(
-                f'{where}: image_id {a["image_id"]} does not exist')
-        if a['category_id'] not in ids['categories']:
-            problems.append(
-                f'{where}: category_id {a["category_id"]} does not exist')
-        if a['spot_type_id'] not in ids['spot_types']:
-            problems.append(
-                f'{where}: spot_type_id {a["spot_type_id"]} does not exist')
-        if a['truncated'] not in (0, 1):
-            problems.append(
-                f'{where}: truncated {a["truncated"]!r} is not 0/1')
+    pointers = (  # (table, field, table it points to)
+        ('subsets', 'dataset_id', 'datasets'),
+        ('images', 'subset_id', 'subsets'),
+        ('images', 'environment_id', 'environments'),
+        ('images', 'climate_id', 'climates'),
+        ('images', 'time_of_day_id', 'times_of_day'),
+        ('annotations', 'image_id', 'images'),
+        ('annotations', 'category_id', 'categories'),
+        ('annotations', 'spot_type_id', 'spot_types'),
+    )
+    for table, field, target in pointers:
+        problems += [f'{table} id={row["id"]}: {field} {row[field]} does not exist'
+                     for row in coco[table] if row[field] is not None and row[field] not in ids[target]]
+    problems += [f'images id={i["id"]}: condition_id {c} does not exist'
+                 for i in coco['images'] for c in i['condition_ids'] if c not in ids['conditions']]
     _fail_on(problems, IntegrityError)
 
 
 def _check_geometry(coco: dict) -> None:
+    """Even polygon length, finite values, a bbox inside the image and a bbox that is the one of the polygon."""
     problems: list[str] = []
     sizes = {i['id']: (i['width'], i['height']) for i in coco['images']}
 
     for a in coco['annotations']:
         where = f'annotations id={a["id"]}'
-        seg, bbox, area = a['segmentation'], a['bbox'], a['area']
-        poly = seg[0] if len(seg) == 1 else None
-        shape_ok = (
-            poly is not None and len(poly) >= 6 and len(poly) % 2 == 0
-            and len(bbox) == 4
-        )
-        if not shape_ok:
-            problems.append(
-                f'{where}: segmentation must be 1 polygon with at least 3 points and bbox must have 4 values')
-        elif not all(map(math.isfinite, [*poly, *bbox, area])):
+        poly, bbox = a['segmentation'][0], a['bbox']
+        if len(poly) % 2:
+            problems.append(f'{where}: polygon has an odd number of coordinates')
+            continue
+        if not all(map(math.isfinite, [*poly, *bbox, a['area']])):
             problems.append(f'{where}: has non-finite values')
-        else:
-            x, y, w, h = bbox
-            width, height = sizes[a['image_id']]
-            xs, ys = poly[0::2], poly[1::2]
-            if w <= 0 or h <= 0 or area <= 0:
-                problems.append(
-                    f'{where}: bbox {bbox} or area {area} not positive')
-            if (x < -_COORD_TOL or y < -_COORD_TOL
-                    or x + w > width + _COORD_TOL or y + h > height + _COORD_TOL):
-                problems.append(
-                    f'{where}: bbox {bbox} falls outside the image {width}x{height}')
-            drift = max(abs(min(xs) - x), abs(min(ys) - y),
-                        abs(max(xs) - x - w), abs(max(ys) - y - h))
-            if drift > _COORD_TOL:
-                problems.append(
-                    f'{where}: bbox does not match the polygon (off by {drift:.2f}px)')
+            continue
+        x, y, w, h = bbox
+        width, height = sizes[a['image_id']]
+        if w <= 0 or h <= 0:
+            problems.append(f'{where}: bbox {bbox} not positive')
+        if x < -_COORD_TOL or y < -_COORD_TOL or x + w > width + _COORD_TOL or y + h > height + _COORD_TOL:
+            problems.append(f'{where}: bbox {bbox} falls outside the image {width}x{height}')
+        xs, ys = poly[0::2], poly[1::2]
+        drift = max(abs(min(xs) - x), abs(min(ys) - y), abs(max(xs) - x - w), abs(max(ys) - y - h))
+        if drift > _COORD_TOL:
+            problems.append(f'{where}: bbox does not match the polygon (off by {drift:.2f}px)')
     _fail_on(problems, GeometryError)
 
 
@@ -255,14 +200,17 @@ class Photo:
     width: int
     height: int
     dataset: str
-    parking: str
-    camera: int
+    parking: str  # parkXXX (one parking) or mixXXX (several parkings)
+    original_subset: str | None  # PKLot parking or CNRPark-EXT camera name, if any
+    camera: int | None
+    split: str  # train, validation or test
+    environment: str  # outdoor or indoor
     climate: str | None
     time_of_day: str | None
     date: str | None
     hour: int | None
     conditions: tuple[str, ...]
-    original_file: str  # path inside the source dataset
+    original_file: str  # file name in the source dataset
     # x, y, w, h cut from the original; None if uncropped
     crop: tuple[int, int, int, int] | None
     spots: tuple[Spot, ...]
@@ -295,7 +243,7 @@ class Photo:
 
 class MetaPKLotMini:
     """Loads `annotations.json` and validates it in stages (SchemaError, IntegrityError,
-    GeometryError, ImageFileError). `check_files=False` skips opening the ~5 000 images."""
+    GeometryError, ImageFileError). `check_files=False` skips opening the ~4 600 images."""
 
     def __init__(self, root: str | Path, *, check_files: bool = True):
         self.root = Path(root)
@@ -309,25 +257,16 @@ class MetaPKLotMini:
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
             raise SchemaError([f'{ann_path} is not valid JSON: {e}']) from e
 
-        try:
-            _check_schema(coco)
-            _check_integrity(coco)
-            _check_geometry(coco)
-        except DatasetError:
-            raise
-        except (TypeError, ValueError, AttributeError, KeyError) as e:
-            # Right keys, wrong types (e.g. "hour": "9"): report it instead of crashing.
-            raise SchemaError(
-                [f'unexpected structure: {type(e).__name__}: {e}']) from e
+        _check_schema(coco, self.root / 'annotations.schema.json')
+        _check_integrity(coco)
+        _check_geometry(coco)
         if check_files:
             _check_files(self.root, coco['images'])
 
-        labels = {c['id']: c['name'] for c in coco['categories']}
-        climates = {c['id']: c['name'] for c in coco['climates']}
-        times = {t['id']: t['name'] for t in coco['times_of_day']}
-        conditions = {c['id']: c['name'] for c in coco['conditions']}
-        spot_types = {t['id']: t['name'] for t in coco['spot_types']}
-        datasets = {d['id']: d['name'] for d in coco['datasets']}
+        names = {table: {row['id']: row['name'] for row in coco[table]} for table in _LOOKUPS}
+        labels, spot_types = names['categories'], names['spot_types']
+        environments, climates, times = names['environments'], names['climates'], names['times_of_day']
+        conditions, datasets = names['conditions'], names['datasets']
         subsets = {s['id']: s for s in coco['subsets']}
 
         spots: dict[int, list[Spot]] = {}
@@ -345,32 +284,36 @@ class MetaPKLotMini:
             ))
 
         self.datasets = tuple(datasets.values())
-        self.parkings = tuple(dict.fromkeys(
-            s['parking'] for s in subsets.values()))
+        self.parkings = tuple(dict.fromkeys(s['parking'] for s in subsets.values()))
+        self.environments = tuple(environments.values())
+        self.splits = SPLITS
         self.climates = tuple(climates.values())
         self.times_of_day = tuple(times.values())
         self.conditions = tuple(conditions.values())
-        self._photos = tuple(
-            Photo(
+        photos = []
+        for i in coco['images']:
+            subset = subsets[i['subset_id']]
+            photos.append(Photo(
                 id=i['id'],
                 path=self.root / i['file_name'],
                 width=i['width'],
                 height=i['height'],
-                dataset=datasets[subsets[i['subset_id']]['dataset_id']],
-                parking=subsets[i['subset_id']]['parking'],
-                camera=subsets[i['subset_id']]['camera'],
+                dataset=datasets[subset['dataset_id']],
+                parking=subset['parking'],
+                original_subset=subset['original'],
+                camera=subset['camera'],
+                split=i['split'],
+                environment=environments[i['environment_id']],
                 climate=climates.get(i['climate_id']),
                 time_of_day=times.get(i['time_of_day_id']),
                 date=i['date'],
                 hour=i['hour'],
                 conditions=tuple(conditions[c] for c in i['condition_ids']),
                 original_file=i['original']['file_name'],
-                crop=tuple(i['original']['crop']
-                           ) if i['original']['crop'] else None,
+                crop=tuple(i['original']['crop']) if i['original']['crop'] else None,
                 spots=tuple(spots.get(i['id'], ())),
-            )
-            for i in coco['images']
-        )
+            ))
+        self._photos = tuple(photos)
         self._by_id = {p.id: p for p in self._photos}
 
     def __len__(self) -> int:
@@ -392,19 +335,24 @@ class MetaPKLotMini:
         dataset: str | None = None,
         parking: str | None = None,
         camera: int | None = None,
+        split: str | None = None,
+        environment: str | None = None,
         climate: str | None = None,
         time_of_day: str | None = None,
         date: str | None = None,
         condition: str | None = None,
     ) -> list[Photo]:
         """Filters by equality; `None` means no filter. `condition` requires the photo to
-        have it. An unknown dataset, parking, climate, time of day or condition raises
-        UnknownNameError; `camera` and `date` are open values and just match nothing."""
+        have it. An unknown dataset, parking, split, environment, climate, time of day or
+        condition raises UnknownNameError; `camera` and `date` are open values and just
+        match nothing."""
         bad = [
             f'{value!r} is not in {valid}'
             for value, valid in (
                 (dataset, self.datasets),
                 (parking, self.parkings),
+                (split, self.splits),
+                (environment, self.environments),
                 (climate, self.climates),
                 (time_of_day, self.times_of_day),
                 (condition, self.conditions),
@@ -416,7 +364,7 @@ class MetaPKLotMini:
 
         wanted = {
             'dataset': dataset, 'parking': parking, 'camera': camera,
-            'climate': climate, 'time_of_day': time_of_day, 'date': date,
+            'split': split, 'environment': environment, 'climate': climate, 'time_of_day': time_of_day, 'date': date,
         }
         wanted = {k: v for k, v in wanted.items() if v is not None}
         return [
@@ -425,35 +373,3 @@ class MetaPKLotMini:
             and (condition is None or condition in p.conditions)
         ]
 
-
-def split_photos(
-    photos: Iterable[Photo], *, test_size: float = 0.2, seed: int = 99
-) -> tuple[list[Photo], list[Photo]]:
-    """Leak-free train/test split. Stratifies by (parking, camera) and keeps photos of
-    the same day together, because they are near-duplicates. Test size is approximate,
-    and a stratum with a single day goes entirely to train. Photos without a date
-    (ACPDS, ACMPS) each count as their own group, so they can still leak."""
-    if not 0 < test_size < 1:
-        raise ValueError(f'test_size must be in (0, 1), got {test_size}')
-
-    rng = random.Random(seed)
-    strata: dict[tuple, dict] = {}
-    for p in photos:
-        strata.setdefault((p.parking, p.camera), {}).setdefault(
-            p.date or p.id, []).append(p)
-
-    train: list[Photo] = []
-    test: list[Photo] = []
-    for groups in strata.values():
-        days = list(groups.values())
-        rng.shuffle(days)
-        goal = test_size * sum(len(d) for d in days)
-        taken = 0
-        n = 0
-        while n < len(days) - 1 and taken < goal:
-            test += days[n]
-            taken += len(days[n])
-            n += 1
-        for d in days[n:]:
-            train += d
-    return train, test

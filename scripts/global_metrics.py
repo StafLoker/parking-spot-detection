@@ -5,7 +5,7 @@ Reads results/{pretrained_models,fine_tuning}/*/prediction_test_*.csv and the gr
   ranking_test.png            ranking by mAP@0.5 and F1
   heatmap_test.png            all metrics per model
   pretrained_vs_finetuning.png  best fine-tuning vs pretrained per family
-  comparison_graph.png        NxN graph of statistical differences (Friedman ranks + Wilcoxon/Holm)
+  comparison_graph.png        NxN graph of statistical differences (Friedman test, then Wilcoxon/Holm per pair)
 
 Metrics follow ModelEvaluator (notebooks/PIC_Proyecto.template.ipynb): detections with score >= SCORE_THR,
 a spot is detected when the best IoU >= IOU_THR, accuracy/recall/F1 per spot, mAP with pycocotools over all detections.
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
-from scipy.stats import rankdata, wilcoxon
+from scipy.stats import friedmanchisquare, rankdata, wilcoxon
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'results/global'
@@ -38,7 +38,7 @@ IOU_THR = 0.6
 SCORE_THR = 0.5
 ALPHA = 0.05
 OLD_ID_OFFSET = 910
-COLORS = {'pretrained_models': '#1f77b4', 'fine_tuning': '#ff7f0e'}
+COLORS = {'pretrained': '#1f77b4', 'fine_tuning': '#ff7f0e'}
 # Compared: the 3 generic pretrained detectors plus the direct 2-class (empty / occupied) detectors.
 # YOLO11m pretrained is a parking-spot model; the 1-class models need a second stage to classify; the Seg one is segmentation.
 EXCLUDED = {'pretrained_models/YOLO11m', 'fine_tuning/FasterRCNN_LPN_1C', 'fine_tuning/FasterRCNN_LPN_1C_CLS',
@@ -195,7 +195,7 @@ def plot_ranking(metrics: pd.DataFrame) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(22, 0.55 * len(metrics) + 1.5), layout='constrained')
     for ax, col, title in zip(axes, ['map50', 'f1'], ['mAP@0.5', 'F1']):
         s = metrics.sort_values(col)
-        bars = ax.barh(s['model'], s[col], color=[COLORS['pretrained_models' if g == 'pretrained' else g] for g in s['group']])
+        bars = ax.barh(s['model'], s[col], color=[COLORS[g] for g in s['group']])
         ax.bar_label(bars, fmt='%.3f', padding=3, fontsize=9)
         ax.set_xlim(0, 1)
         ax.set_title(title)
@@ -229,7 +229,7 @@ def plot_pretrained_vs_finetuning(metrics: pd.DataFrame) -> None:
     for k, (group, label) in enumerate([('pretrained', 'Preentrenado'), ('fine_tuning', 'Mejor fine-tuning')]):
         best = [metrics[(metrics['family'] == f) & (metrics['group'] == group)].sort_values('map50').tail(1) for f in FAMILIES]
         bars = ax.bar(np.arange(len(FAMILIES)) + (k - 0.5) * width, [b['map50'].iloc[0] if len(b) else 0 for b in best],
-                      width, label=label, color=COLORS['pretrained_models' if group == 'pretrained' else group])
+                      width, label=label, color=COLORS[group])
         for bar, b in zip(bars, best):
             if len(b) > 0:
                 ax.annotate(f"{b['map50'].iloc[0]:.3f}\n{b['model'].iloc[0]}", (bar.get_x() + width / 2, bar.get_height()),
@@ -260,8 +260,10 @@ def plot_graph(scores: pd.DataFrame) -> None:
     names = list(avg_rank.index)
     n = len(names)
     pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
-    raw = np.array([1.0 if np.all(scores[names[i]] == scores[names[j]]) else wilcoxon(scores[names[i]], scores[names[j]]).pvalue
-                    for i, j in pairs])
+    # Friedman needs 3+ models; nan (every model tied on every image) also means no difference
+    friedman_p = friedmanchisquare(*[scores[name] for name in names]).pvalue if n >= 3 else 1.0
+    raw = np.array([1.0 if not friedman_p < ALPHA or np.all(scores[names[i]] == scores[names[j]])
+                    else wilcoxon(scores[names[i]], scores[names[j]]).pvalue for i, j in pairs])
     angle = np.pi / 2 - 2 * np.pi * (np.arange(n) + 0.5) / n
     xy = np.c_[np.cos(angle), np.sin(angle)]
     quality = 1 - np.arange(n) / max(n - 1, 1)
@@ -283,6 +285,7 @@ def plot_graph(scores: pd.DataFrame) -> None:
     ax.set_aspect('equal')
     ax.axis('off')
     ax.set_title(f'Grafo NxN de diferencias entre modelos · {len(scores)} imágenes de test\n'
+                 f'Friedman {'p<0.001' if friedman_p < 0.001 else f'p={friedman_p:.3f}'}\n'
                  f'arista = sin diferencias significativas (Wilcoxon + Holm, α={ALPHA}) · '
                  'tamaño y color (más cálido) = mejor rank medio', fontsize=11)
     fig.savefig(OUT / 'comparison_graph.png', dpi=150, bbox_inches='tight')

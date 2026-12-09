@@ -3,9 +3,12 @@
 Reads results/{pretrained_models,fine_tuning}/*/prediction_test_*.csv and the ground truth, and writes to results/global/:
   test_metrics.csv            mAP@0.5, mAP@0.5:0.95, accuracy, recall, F1 per model and test set
   ranking_test.png            ranking by mAP@0.5 and F1
+  ranking_test_{directos,lineas,lpn}.png  the same ranking for each stage of the project
   heatmap_test.png            all metrics per model
   pretrained_vs_finetuning.png  best fine-tuning vs pretrained per family
   comparison_graph.png        NxN graph of statistical differences (Friedman test, then Wilcoxon/Holm per pair)
+  predicciones_{pretrained,finetuning}_<id>.png  ground truth and predictions of the pretrained detectors / the best
+                              fine-tuning per family on EXAMPLES test photos
 
 Metrics follow ModelEvaluator (notebooks/PIC_Proyecto.template.ipynb): detections with score >= SCORE_THR,
 a spot is detected when the best IoU >= IOU_THR, accuracy/recall/F1 per spot, mAP with pycocotools over all detections.
@@ -16,6 +19,7 @@ import ast
 import contextlib
 import io
 import json
+import random
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,7 +42,17 @@ IOU_THR = 0.6
 SCORE_THR = 0.5
 ALPHA = 0.05
 OLD_ID_OFFSET = 910
+EXAMPLES = 3
+EXAMPLE_SEED = 99
+PANEL_COLS = 3
+# Stages of the project, for one ranking each: models fine-tuned directly on the dataset (with the 3 pretrained
+# detectors as reference), YOLO26m started from a line detector, and the Layout Proposal Network models (by name)
+DIRECT_MODELS = {'YOLO26m', 'FasterRCNN', 'RTDETR', 'RTDETR_FT1', 'RTDETR_FT2', 'YOLO11m_FT0', 'YOLO11m_FT1',
+                 'YOLO11m_FT1b', 'YOLO11m_FT2', 'YOLO26m_FT', 'FasterRCNN_FT2'}
+LINES_MODELS = {'YOLO26m_FT_LINEAS', 'YOLO26m_FT_LINEAS_CONGELADAS'}
+BOX_COLORS = {1: 'lime', 2: 'red'}
 COLORS = {'pretrained': '#1f77b4', 'fine_tuning': '#ff7f0e'}
+REFERENCE_COLOR = '#9e9e9e'
 # Compared: the 3 generic pretrained detectors plus the direct 2-class (empty / occupied) detectors.
 # YOLO11m pretrained is a parking-spot model; the 1-class models need a second stage to classify; the Seg one is segmentation.
 EXCLUDED = {'pretrained_models/YOLO11m', 'fine_tuning/FasterRCNN_LPN_1C', 'fine_tuning/FasterRCNN_LPN_1C_CLS',
@@ -54,6 +68,7 @@ class GroundTruth:
     spots: dict[int, list[dict]]
     sizes: dict[int, tuple[int, int]]
     test_sets: dict[str, list[int]]
+    files: dict[int, Path]
 
 
 @dataclass
@@ -74,7 +89,8 @@ def load_ground_truth(path: Path) -> GroundTruth:
         if a['image_id'] in spots:
             spots[a['image_id']].append(a)
     return GroundTruth(spots, {im['id']: (im['width'], im['height']) for im in gt['images'] if im['id'] in spots},
-                       {'test': test, 'test_without_cross': [i for i in test if i not in with_cross]})
+                       {'test': test, 'test_without_cross': [i for i in test if i not in with_cross]},
+                       {im['id']: path.parent / im['file_name'] for im in gt['images'] if im['id'] in spots})
 
 
 def discover_models() -> list[Model]:
@@ -191,19 +207,24 @@ def evaluate(models: list[Model], gt: GroundTruth) -> tuple[pd.DataFrame, pd.Dat
     return pd.DataFrame(rows), pd.DataFrame({m.name: series for m, (_, series) in zip(models, results)})
 
 
-def plot_ranking(metrics: pd.DataFrame) -> None:
+def plot_ranking(metrics: pd.DataFrame, file_name: str, title: str, references: frozenset[str] = frozenset()) -> None:
+    """Ranking by mAP@0.5 and F1; the models in `references` (best of earlier stages) are drawn in gray."""
+    colors = {**COLORS, 'reference': REFERENCE_COLOR}
+    labels = {'pretrained': 'Preentrenado', 'fine_tuning': 'Fine-tuning', 'reference': 'Mejor de una etapa anterior'}
+    kind = metrics['group'].where(~metrics['model'].isin(references), 'reference')
     fig, axes = plt.subplots(1, 2, figsize=(22, 0.55 * len(metrics) + 1.5), layout='constrained')
-    for ax, col, title in zip(axes, ['map50', 'f1'], ['mAP@0.5', 'F1']):
-        s = metrics.sort_values(col)
-        bars = ax.barh(s['model'], s[col], color=[COLORS[g] for g in s['group']])
+    for ax, col, metric_title in zip(axes, ['map50', 'f1'], ['mAP@0.5', 'F1']):
+        order = metrics[col].sort_values().index
+        bars = ax.barh(metrics.loc[order, 'model'], metrics.loc[order, col], color=[colors[k] for k in kind[order]])
         ax.bar_label(bars, fmt='%.3f', padding=3, fontsize=9)
         ax.set_xlim(0, 1)
-        ax.set_title(title)
+        ax.set_title(metric_title)
         ax.spines[['top', 'right']].set_visible(False)
-    axes[0].legend(handles=[plt.Rectangle((0, 0), 1, 1, color=c) for c in COLORS.values()],
-                   labels=['Preentrenado', 'Fine-tuning'], loc='lower right')
-    fig.suptitle('Ranking de modelos en test (más alto = mejor)', fontsize=15)
-    fig.savefig(OUT / 'ranking_test.png', dpi=150)
+    shown = [k for k in labels if k in set(kind)]
+    axes[0].legend(handles=[plt.Rectangle((0, 0), 1, 1, color=colors[k]) for k in shown],
+                   labels=[labels[k] for k in shown], loc='lower right')
+    fig.suptitle(title, fontsize=15)
+    fig.savefig(OUT / file_name, dpi=150)
     plt.close(fig)
 
 
@@ -268,28 +289,64 @@ def plot_graph(scores: pd.DataFrame) -> None:
     xy = np.c_[np.cos(angle), np.sin(angle)]
     quality = 1 - np.arange(n) / max(n - 1, 1)
     t = np.linspace(0, 1, 40)[:, None]
-    fig, ax = plt.subplots(figsize=(14, 11))
+    fig, ax = plt.subplots(figsize=(14, 13))
     for (i, j), p in zip(pairs, holm(raw)):
         if p >= ALPHA:
             curve = (1 - t) ** 2 * xy[i] + t ** 2 * xy[j] + 2 * t * (1 - t) * 0.15 * (xy[i] + xy[j])
             ax.plot(*curve.T, color='#4a4a4a', alpha=0.4, lw=1.5, zorder=1, solid_capstyle='round')
     nodes = ax.scatter(xy[:, 0], xy[:, 1], s=130 + 800 * quality, c=avg_rank.values, cmap='coolwarm_r',
                        edgecolor='white', linewidth=1.5, zorder=2)
-    fig.colorbar(nodes, ax=ax, shrink=0.55, pad=0.01, label='Rank medio (menor = mejor)').ax.invert_yaxis()
+    fig.colorbar(nodes, ax=ax, shrink=0.55, pad=0.08, label='Rank medio (menor = mejor)').ax.invert_yaxis()
     for i, name in enumerate(names):
-        stagger = 0.3 * (i % 2) * (xy[i, 1] < -0.8)
-        ax.annotate(f'{name} ({avg_rank.iloc[i]:.2f})', (1.1 + stagger) * xy[i],
-                    ha='left' if xy[i, 0] > 0 else 'right', va='center', fontsize=8.5)
-    ax.set_xlim(-2.1, 2.9)
-    ax.set_ylim(-1.6, 1.35)
+        # radial labels: each one points away from the center, so neighbours never overlap
+        left = xy[i, 0] < 0
+        ax.text(*(1.2 * xy[i]), f'{name} ({avg_rank.iloc[i]:.2f})', fontsize=8.5, va='center',
+                ha='right' if left else 'left', rotation=np.degrees(angle[i]) + 180 * left, rotation_mode='anchor')
+    ax.set_xlim(-2.6, 2.6)
+    ax.set_ylim(-2.6, 2.6)
     ax.set_aspect('equal')
     ax.axis('off')
     ax.set_title(f'Grafo NxN de diferencias entre modelos · {len(scores)} imágenes de test\n'
                  f'Friedman {'p<0.001' if friedman_p < 0.001 else f'p={friedman_p:.3f}'}\n'
                  f'arista = sin diferencias significativas (Wilcoxon + Holm, α={ALPHA}) · '
-                 'tamaño y color (más cálido) = mejor rank medio', fontsize=11)
+                 'tamaño y color (más cálido) = mejor rank medio', fontsize=11, pad=24)
     fig.savefig(OUT / 'comparison_graph.png', dpi=150, bbox_inches='tight')
     plt.close(fig)
+
+
+def draw_boxes(ax, image: np.ndarray, boxes: np.ndarray, categories: np.ndarray, texts: list[str]) -> None:
+    """Photo with XYWH boxes coloured by class (green = empty, red = occupied) and a small text over each box."""
+    ax.imshow(image)
+    for (x, y, w, h), c, text in zip(boxes, categories, texts):
+        ax.add_patch(plt.Rectangle((x, y), w, h, fill=False, edgecolor=BOX_COLORS[c], linewidth=1))
+        if text:
+            ax.text(x, y, text, color=BOX_COLORS[c], fontsize=5, va='bottom')
+    ax.axis('off')
+
+
+def plot_examples(gt: GroundTruth, panels: dict[str, pd.DataFrame], image_ids: list[int], name: str) -> None:
+    """One figure per photo: ground truth, then the predictions (score >= SCORE_THR) of each model in `panels`."""
+    for image_id in image_ids:
+        image = plt.imread(gt.files[image_id])
+        spots = gt.spots[image_id]
+        rows, cols = -(-(len(panels) + 1) // PANEL_COLS), min(len(panels) + 1, PANEL_COLS)
+        fig, axes = plt.subplots(rows, cols, figsize=(6 * cols, 5.5 * rows), layout='constrained', squeeze=False)
+        axes = axes.ravel()
+        for ax in axes[len(panels) + 1:]:
+            ax.axis('off')
+        draw_boxes(axes[0], image, np.array([s['bbox'] for s in spots]), np.array([s['category_id'] for s in spots]),
+                   [''] * len(spots))
+        axes[0].set_title('Ground truth', fontsize=15, pad=22)
+        axes[0].text(0.5, 1.01, f'#{image_id} · {len(spots)} plazas', transform=axes[0].transAxes, ha='center', fontsize=9)
+        for ax, (model, preds) in zip(axes[1:], panels.items()):
+            dets = preds[(preds['image_id'] == image_id) & (preds['score'] >= SCORE_THR)]
+            draw_boxes(ax, image, dets[['x', 'y', 'w', 'h']].to_numpy(), dets['category_id'].to_numpy(),
+                       [f'{CATEGORIES[c]} {p:.2f}' for c, p in zip(dets['category_id'], dets['score'])])
+            ax.set_title(model, fontsize=15, pad=22)
+            ax.text(0.5, 1.01, f'#{image_id} · predicción · mAP@0.5 = {mean_ap(gt, [image_id], preds, np.array([0.5])):.2f}',
+                    transform=ax.transAxes, ha='center', fontsize=9)
+        fig.savefig(OUT / f'predicciones_{name}_{image_id}.png', dpi=150, bbox_inches='tight')
+        plt.close(fig)
 
 
 def main() -> None:
@@ -300,10 +357,31 @@ def main() -> None:
     metrics, per_image = evaluate(models, gt)
     metrics.to_csv(OUT / 'test_metrics.csv', index=False, float_format='%.3f')
     on_test = metrics[metrics['test_set'] == 'test']
-    plot_ranking(on_test)
+    plot_ranking(on_test, 'ranking_test.png', 'Ranking de modelos en test (más alto = mejor)')
+    direct = on_test[on_test['model'].isin(DIRECT_MODELS)]
+    lines = on_test[on_test['model'].isin(LINES_MODELS)]
+    lpn = on_test[on_test['model'].str.contains('_LPN')]
+    best_direct = direct.loc[direct.groupby('group')['map50'].idxmax()]   # best pretrained and best direct fine-tuning
+    best_lines = on_test.loc[[lines['map50'].idxmax()]]
+    plot_ranking(direct, 'ranking_test_directos.png',
+                 'Modelos directos: preentrenados y fine-tuning directo · test (más alto = mejor)')
+    plot_ranking(pd.concat([lines, best_direct]), 'ranking_test_lineas.png',
+                 'YOLO26m desde un detector de líneas · test (más alto = mejor)', frozenset(best_direct['model']))
+    plot_ranking(pd.concat([lpn, best_direct, best_lines]), 'ranking_test_lpn.png',
+                 'Layout Proposal Network (LPN) · test (más alto = mejor)',
+                 frozenset(best_direct['model']) | frozenset(best_lines['model']))
     plot_heatmap(on_test)
     plot_pretrained_vs_finetuning(on_test)
     plot_graph(per_image)
+
+    test_ids = set(gt.test_sets['test'])
+    median_spots = np.median([len(s) for s in gt.spots.values()])
+    image_ids = random.Random(EXAMPLE_SEED).sample(sorted(i for i, s in gt.spots.items() if len(s) >= median_spots), EXAMPLES)
+    by_name = {m.name: m for m in models}
+    best = on_test[on_test['group'] == 'fine_tuning'].sort_values('map50').groupby('family').tail(1).set_index('family')['model']
+    plot_examples(gt, {m.name: load_predictions(m, test_ids) for m in models if m.group == 'pretrained_models'}, image_ids, 'pretrained')
+    plot_examples(gt, {by_name[best[f]].name: load_predictions(by_name[best[f]], test_ids) for f in FAMILIES if f in best},
+                  image_ids, 'finetuning')
     print(f'{len(models)} models, {len(per_image)} test images -> {OUT}')
 
 

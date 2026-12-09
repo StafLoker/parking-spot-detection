@@ -88,3 +88,15 @@ $RECYCLE.BIN/
 ###########
 
 temp
+
+############
+## Python ##
+############
+
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/

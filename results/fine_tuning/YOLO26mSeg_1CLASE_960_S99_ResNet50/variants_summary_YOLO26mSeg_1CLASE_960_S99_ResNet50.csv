@@ -1,0 +1,5 @@
+,mAP0.5,mAP0.5:0.95,accuracy,F1,plazas encontradas,libres encontradas,ocupadas encontradas,bien clasificadas,predicciones por foto
+"Principal (red 1 ≥ 0.05, elegido en validación)",0.269,0.095,0.307,0.466,0.315,0.243,0.393,0.976,23.454
+"Score combinado (red 1 ≥ 0,05, det × cls)",0.325,0.13,0.186,0.308,0.188,0.106,0.278,0.987,23.454
+"Umbral fijo (red 1 ≥ 0,25)",0.248,0.093,0.251,0.396,0.256,0.171,0.348,0.983,14.894
+"Sin filtro (red 1 ≥ 0,05)",0.269,0.095,0.307,0.466,0.315,0.243,0.393,0.976,23.454

@@ -11,5 +11,20 @@ dependencies = [
     "opencv-python-headless>=4.10",
     "pandas>=2.2",
     "pillow>=11.0",
+    "pycocotools>=2.0.8",
     "roboflow>=1.7.5",
+    "scipy>=1.14",
 ]
+
+[project.scripts]
+global-metrics = "global_metrics:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["global_metrics"]
+
+[tool.setuptools.package-dir]
+"" = "scripts"

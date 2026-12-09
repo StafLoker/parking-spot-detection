@@ -1,4 +1,4 @@
-"""Validated reader for Meta-PKLot-mini 3.0. Needs `jsonschema` (the structure is checked
+"""Validated reader for Meta-PKLot-mini 3.1. Needs `jsonschema` (the structure is checked
 against annotations.schema.json); Pillow is imported when needed (checking image sizes,
 opening images). Data comes out as plain, immutable types so any framework can use it.
 
@@ -9,6 +9,7 @@ opening images). Data comes out as plain, immutable types so any framework can u
     ds.photo(1)                                         # by COCO image id
     train = ds.photos(split='train')                    # the split of every photo is in the data
     validation = ds.photos(split='validation', environment='indoor')
+    ds.photos(split='train', kind='mix', min_spots=5)   # every mixXXX; by original subset, by number of spots
 
     for photo in train:
         for spot in photo.spots:
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,7 @@ _ERRORS_SHOWN = 10
 # Coordinates are rounded to 2 decimals, so exact comparisons would reject good data.
 _COORD_TOL = 0.02
 SPLITS = ('train', 'validation', 'test')
+_KINDS = ('park', 'mix')
 _LOOKUPS = ('categories', 'environments', 'climates', 'times_of_day',
             'conditions', 'spot_types', 'datasets')
 _TABLES = (*_LOOKUPS, 'subsets', 'images', 'annotations')   # the ones whose ids other tables point to
@@ -215,6 +218,23 @@ class Photo:
     crop: tuple[int, int, int, int] | None
     spots: tuple[Spot, ...]
 
+    def median_spot_size(self, rescale: tuple[int, int] | None = None) -> float:
+        """Median of sqrt(width * height) of the spots, in pixels; 0.0 without spots. With
+        `rescale = (min_size, max_size)` it is measured in the photo resized as torchvision does
+        (shorter side to min_size unless the longer side would pass max_size)."""
+        scale = 1.0 if rescale is None else min(rescale[0] / min(self.width, self.height),
+                                                 rescale[1] / max(self.width, self.height))
+        return scale * statistics.median(math.sqrt(s.bbox[2] * s.bbox[3]) for s in self.spots) if self.spots else 0.0
+
+    @property
+    def occupancy(self) -> float | None:
+        """Fraction of the spots that are occupied; None without spots."""
+        return len(self.occupied_spots) / len(self.spots) if self.spots else None
+
+    @property
+    def has_cross(self) -> bool:
+        return any(s.spot_type == 'cross' for s in self.spots)
+
     @property
     def empty_spots(self) -> tuple[Spot, ...]:
         return tuple(s for s in self.spots if s.label == 'empty')
@@ -285,6 +305,7 @@ class MetaPKLotMini:
 
         self.datasets = tuple(datasets.values())
         self.parkings = tuple(dict.fromkeys(s['parking'] for s in subsets.values()))
+        self.original_subsets = tuple(dict.fromkeys(s['original'] for s in subsets.values() if s['original']))
         self.environments = tuple(environments.values())
         self.splits = SPLITS
         self.climates = tuple(climates.values())
@@ -334,6 +355,8 @@ class MetaPKLotMini:
         *,
         dataset: str | None = None,
         parking: str | None = None,
+        kind: str | None = None,
+        original_subset: str | None = None,
         camera: int | None = None,
         split: str | None = None,
         environment: str | None = None,
@@ -341,16 +364,32 @@ class MetaPKLotMini:
         time_of_day: str | None = None,
         date: str | None = None,
         condition: str | None = None,
+        min_spots: int | None = None,
+        max_spots: int | None = None,
+        hours: tuple[int, int] | None = None,
+        occupancy: tuple[float, float] | None = None,
+        with_cross: bool | None = None,
+        max_spot_size: float | None = None,
+        rescale: tuple[int, int] | None = None,
     ) -> list[Photo]:
-        """Filters by equality; `None` means no filter. `condition` requires the photo to
-        have it. An unknown dataset, parking, split, environment, climate, time of day or
-        condition raises UnknownNameError; `camera` and `date` are open values and just
+        """Filters by equality; `None` means no filter. `condition` requires the photo to have it.
+        `kind` is 'park' (every parkXXX) or 'mix' (every mixXXX). `min_spots` / `max_spots` bound the
+        number of spots. `hours = (from, to)` keeps photos taken in that hour range, both included
+        (photos without hour are dropped). `occupancy = (low, high)` bounds the fraction of occupied
+        spots (photos without spots are dropped). `with_cross` True keeps photos that have a cross spot,
+        False those that have none. `max_spot_size` keeps photos whose `median_spot_size(rescale)` is at
+        most that value (photos without spots are dropped). `rescale` goes with it. An unknown dataset, parking, kind, original subset, split, environment, climate,
+        time of day or condition raises UnknownNameError; `camera` and `date` are open values and just
         match nothing."""
+        if rescale is not None and max_spot_size is None:
+            raise ValueError('rescale only applies together with max_spot_size')
         bad = [
             f'{value!r} is not in {valid}'
             for value, valid in (
                 (dataset, self.datasets),
                 (parking, self.parkings),
+                (kind, _KINDS),
+                (original_subset, self.original_subsets),
                 (split, self.splits),
                 (environment, self.environments),
                 (climate, self.climates),
@@ -363,13 +402,20 @@ class MetaPKLotMini:
             raise UnknownNameError('; '.join(bad))
 
         wanted = {
-            'dataset': dataset, 'parking': parking, 'camera': camera,
+            'dataset': dataset, 'parking': parking, 'original_subset': original_subset, 'camera': camera,
             'split': split, 'environment': environment, 'climate': climate, 'time_of_day': time_of_day, 'date': date,
         }
         wanted = {k: v for k, v in wanted.items() if v is not None}
         return [
             p for p in self._photos
             if all(getattr(p, k) == v for k, v in wanted.items())
+            and (kind is None or p.parking.startswith(kind))
             and (condition is None or condition in p.conditions)
+            and (min_spots is None or len(p.spots) >= min_spots)
+            and (max_spots is None or len(p.spots) <= max_spots)
+            and (hours is None or (p.hour is not None and hours[0] <= p.hour <= hours[1]))
+            and (occupancy is None or (p.spots and occupancy[0] <= p.occupancy <= occupancy[1]))
+            and (with_cross is None or p.has_cross == with_cross)
+            and (max_spot_size is None or (p.spots and p.median_spot_size(rescale) <= max_spot_size))
         ]
 

@@ -17,7 +17,7 @@ tags:
 
 # Meta-PKLot-mini
 
-Dataset para detectar plazas de aparcamiento libres y ocupadas, en formato COCO. Reúne 4 648 fotos de 11 datasets públicos (PKLot, CNRPark-EXT, ACPDS, ACMPS y siete de Roboflow Universe) con 196 829 plazas anotadas. Cada foto lleva su reparto en `train`, `validation` o `test`. Versión 3.0.
+Dataset para detectar plazas de aparcamiento libres y ocupadas, en formato COCO. Reúne 4 648 fotos de 11 datasets públicos (PKLot, CNRPark-EXT, ACPDS, ACMPS y siete de Roboflow Universe) con 196 829 plazas anotadas. Cada foto lleva su reparto en `train`, `validation` o `test`. Versión 3.1.
 
 ![Una imagen por subset, con sus plazas](assets/example_photos.png)
 
@@ -250,7 +250,7 @@ Plazas recortadas por su `bbox`.
 
 - `meta_pklot_mini.py` lee y valida el dataset: la estructura contra `annotations.schema.json` (necesita `jsonschema`), y después las referencias entre tablas, la geometría y las fotos (necesita Pillow).
 - `meta_pklot_mini_prep.py` es opcional: preprocesa todas las fotos una sola vez (necesita OpenCV). Las anotaciones siguen valiendo, porque el tamaño no cambia.
-- `meta_pklot_mini_aug.py` es opcional: data augmentation que transforma los polígonos de las plazas con la foto (rotación, perspectiva, inclinación, flip, brillo, desenfoque, mosaic y cutout). Necesita numpy y OpenCV.
+- `meta_pklot_mini_aug.py` es opcional: data augmentation que transforma los polígonos de las plazas con la foto (rotación, perspectiva, inclinación, flip, brillo, desenfoque, aplastado vertical, ojo de pez, mosaic y cutout). Necesita numpy y OpenCV.
 
 ```python
 import sys
@@ -275,6 +275,24 @@ photo = ds.photo(1)                               # por id COCO
 photo.image(), photo.spots                        # imagen PIL y plazas (label, bbox, polygon...)
 ```
 
+#### Filtros de `ds.photos(...)`
+
+Todos son opcionales, van por nombre y se combinan. Un nombre que no existe lanza `UnknownNameError`.
+
+| Filtro                                                                                   | Qué deja                                                                                                                                                                                         | Ejemplo                                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `dataset`, `parking`, `split`, `environment`, `climate`, `time_of_day`, `camera`, `date` | Igualdad con ese valor                                                                                                                                                                           | `ds.photos(dataset='PKLot', climate='Sunny')`                   |
+| `condition`                                                                              | Fotos que tienen esa condición                                                                                                                                                                   | `ds.photos(condition='Glare')`                                  |
+| `kind`                                                                                   | `'park'`: todos los `parkXXX`; `'mix'`: todos los `mixXXX`                                                                                                                                       | `ds.photos(split='train', kind='park')`                         |
+| `original_subset`                                                                        | Nombre del subconjunto original (parking de PKLot, cámara de CNRPark-EXT)                                                                                                                        | `ds.photos(original_subset='pucpr')`                            |
+| `min_spots`, `max_spots`                                                                 | Número de plazas entre esos límites                                                                                                                                                              | `ds.photos(min_spots=5, max_spots=50)`                          |
+| `max_spot_size`, `rescale`                                                               | Mediana de √(ancho·alto) de las plazas de hasta ese tamaño en píxeles; con `rescale=(lado_corto, lado_largo)` se mide en la foto reescalada como lo hace torchvision. Quita las fotos sin plazas | `ds.photos(kind='mix', max_spot_size=160, rescale=(720, 1280))` |
+| `hours`                                                                                  | Hora de la foto entre esos valores, ambos incluidos. Quita las fotos sin hora                                                                                                                    | `ds.photos(hours=(6, 11))`                                      |
+| `occupancy`                                                                              | Fracción de plazas ocupadas entre esos valores. Quita las fotos sin plazas                                                                                                                       | `ds.photos(occupancy=(0, 0.2))`                                 |
+| `with_cross`                                                                             | `False`: fotos sin plazas de tipo `cross`; `True`: fotos que tienen alguna                                                                                                                       | `ds.photos(split='test', with_cross=False)`                     |
+
+Cada foto ofrece también `photo.median_spot_size(rescale)`, `photo.occupancy` y `photo.has_cross`.
+
 ```python
 from meta_pklot_mini_prep import preprocess_dataset
 
@@ -287,11 +305,20 @@ Si `annotations.json` está mal formado, la carga lanza `SchemaError`, `Integrit
 
 Solo sobre `train`: `validation` y `test` no se aumentan. Valores de partida en `AUGMENTATION`:
 
-| Técnica             | Valor                                                          | Para qué                                                                                      |
-| ------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Mosaic              | probabilidad 0,3                                               | cambia el entorno de cada plaza, útil con cámaras fijas que repiten siempre el mismo encuadre |
-| Cutout              | probabilidad 0,55 por plaza, solo en fotos con 10 plazas o más | tapa plazas enteras y quita su etiqueta, para que el modelo no memorice la disposición        |
-| Brillo y desenfoque | siempre                                                        | interiores con luz artificial, y noche y niebla, que son pocas fotos                          |
+| Técnica             | Valor                                                              | Para qué                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mosaic              | probabilidad 0,3                                                   | cambia el entorno de cada plaza, útil con cámaras fijas que repiten siempre el mismo encuadre                                                 |
+| Aplastado vertical  | siempre, alto entre el 60 % y el 100 %                             | acerca la forma de las plazas a la de cámaras más oblicuas                                                                                    |
+| Rotación            | siempre, ángulo entre -20° y 20°                                   | cámaras que no miran igual de recto                                                                                                           |
+| Inclinación (shear) | siempre, ángulo entre -10° y 10°, horizontal y vertical            | deforma las plazas como otro punto de vista                                                                                                   |
+| Perspectiva         | siempre, coeficiente entre -0,0005 y 0,0005, horizontal y vertical | cambia cómo se estrechan las filas hacia el fondo                                                                                             |
+| Ojo de pez          | siempre, fuerza `k` entre 0 y 0,35                                 | imita el gran angular de algunas cámaras: curva las líneas y deja las esquinas grises                                                         |
+| Flip horizontal     | probabilidad 0,5                                                   | duplica los puntos de vista sin cambiar las plazas                                                                                            |
+| Desenfoque          | siempre, sigma entre 0 y 2 px                                      | fotos movidas o de menor calidad                                                                                                              |
+| Brillo              | siempre, factor entre 0,4 y 1,6                                    | interiores con luz artificial, y noche y niebla, que son pocas fotos                                                                          |
+| Cutout              | probabilidad 0,55 por plaza, solo en fotos con 10 plazas o más     | tapa plazas enteras y quita su etiqueta, para que el modelo no memorice la disposición; deja siempre al menos 2 vecinas visibles a cada plaza |
+
+Se aplican en el orden de la tabla (el mosaic se sortea aparte y antes que el resto).
 
 ```python
 from meta_pklot_mini_aug import AUGMENTATION, augment, cutout, to_boxes

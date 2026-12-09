@@ -11,6 +11,8 @@ out at the end with `to_boxes`. Use it on `train` only.
     polygons, classes = [polygons[i] for i in keep], classes[keep]
     boxes = to_boxes(polygons, photo.shape[1::-1])                        # xyxy, what the model gets
 
+`augment` draws the values (`sample_params`) and applies them (`apply_params`): squash, rotation, shear,
+perspective, fisheye, flip, blur and brightness. Call the two steps apart to fix a value by hand.
 `mosaic` is drawn outside: `if rng.random() < cfg['mosaic']: photo, polygons, classes = mosaic(four, rng, cfg['mosaic_min_visible'])`,
 and its result goes through `augment` like any photo.
 """
@@ -20,6 +22,8 @@ import cv2
 import numpy as np
 
 __all__ = ['AUGMENTATION', 'sample_params', 'apply_params', 'augment', 'cutout', 'mosaic', 'to_boxes']
+
+GRAY = (114, 114, 114)   # fill of the borders and of the erased spots
 
 AUGMENTATION = {
     'degrees': 20.0,        # rotation: always, uniform angle in [-20, 20] degrees
@@ -38,6 +42,7 @@ AUGMENTATION = {
     'cutout_radius': 2.5,   # cutout: two spots are neighbours if their centres are closer than this many spot sizes
     'cutout_keep_neighbors': 2,   # cutout: every spot that stays keeps at least this many visible neighbours
 }
+
 
 def sample_params(cfg, rng):
     """Draws the concrete value of every technique. It is the only place that uses random numbers.
@@ -61,6 +66,13 @@ def to_boxes(polygons, size=None):
     return boxes if size is None else np.clip(boxes, 0, [*size, *size])
 
 
+def visible(polygons, w, h, min_visible=0.1):
+    """Per polygon: at least `min_visible` of its rectangle and more than 2 px of each side lie inside the photo (w x h)."""
+    whole, inside = to_boxes(polygons), to_boxes(polygons, (w, h))
+    area = lambda b: (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    return (inside[:, 2] - inside[:, 0] > 2) & (inside[:, 3] - inside[:, 1] > 2) & (area(inside) >= min_visible * area(whole))
+
+
 def fisheye(img, polygons, k):
     """Barrel distortion r' = r / (1 + k r^2), r = distance to the centre / half the diagonal (0 <= k <= 1).
     The centre keeps its scale and the corners are pulled in (gray). Every polygon edge is split in 8 so it bends too.
@@ -76,7 +88,7 @@ def fisheye(img, polygons, k):
     r_in = 2 * r_out / (1 + np.sqrt(np.maximum(disc, 0)))
     src = (centre + off * (r_in / np.maximum(r_out, 1e-9))[..., None] * half_diagonal).astype(np.float32)
     src[disc < 0] = -1
-    out = cv2.remap(img, src, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(114, 114, 114))
+    out = cv2.remap(img, src, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=GRAY)
 
     t = np.linspace(0, 1, 8, endpoint=False)[None, :, None]
     moved = []
@@ -88,19 +100,12 @@ def fisheye(img, polygons, k):
     return out, moved
 
 
-def shown(polygons, w, h):
-    """Per polygon: more than 10 % of its rectangle and more than 2 px of it lie inside the photo."""
-    whole, visible = to_boxes(polygons), to_boxes(polygons, (w, h))
-    area = lambda b: (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
-    return (visible[:, 2] - visible[:, 0] > 2) & (visible[:, 3] - visible[:, 1] > 2) & (area(visible) / np.maximum(area(whole), 1e-9) > 0.1)
-
-
 def apply_params(img, polygons, p, imgsz=1280):
     """BGR photo (as `cv2.imread` returns it) + spot polygons (list of (k, 2) arrays) + drawn values
     -> (photo, polygons, indices of the spots that survive).
     Order: squash (height x p['squash'], gray below), rotation, shear, perspective, fisheye (strength p['fisheye']), flip, blur and colour.
     Every polygon is transformed with the photo; the training box comes out last with `to_boxes`.
-    A spot that ends almost outside the photo is dropped: less than 10 % of its rectangle or less than 2 px is visible."""
+    A spot that ends almost outside the photo is dropped (see `visible`)."""
     h, w = img.shape[:2]
 
     # Perspective is measured in pixels of the network input image (imgsz = 1280, as in the fine-tuning)
@@ -113,13 +118,13 @@ def apply_params(img, polygons, p, imgsz=1280):
     back[:2, 2] = w / 2, h / 2
     M = back @ shear @ rot @ persp @ to_center @ squash
 
-    out = cv2.warpPerspective(img, M, (w, h), borderValue=(114, 114, 114))
+    out = cv2.warpPerspective(img, M, (w, h), borderValue=GRAY)
     moved = []
     for poly in polygons:
         q = np.c_[poly, np.ones(len(poly))] @ M.T
         moved.append(q[:, :2] / q[:, 2:3])
 
-    seen = shown(moved, w, h)   # before fisheye: it pulls a spot that left the photo back over gray pixels
+    seen = visible(moved, w, h)   # before fisheye: it pulls a spot that left the photo back over gray pixels
     if p.get('fisheye', 0.0) > 0:
         out, moved = fisheye(out, moved, p['fisheye'])
 
@@ -127,7 +132,7 @@ def apply_params(img, polygons, p, imgsz=1280):
         out = cv2.flip(out, 1)
         moved = [np.c_[w - q[:, 0], q[:, 1]] for q in moved]
 
-    keep = np.flatnonzero(seen & shown(moved, w, h))
+    keep = np.flatnonzero(seen & visible(moved, w, h))
 
     if p['blur'] > 0:
         out = cv2.GaussianBlur(out, (0, 0), p['blur'])
@@ -168,7 +173,7 @@ def cutout(img, polygons, cfg, rng):
 
     out = img.copy()
     for i in np.flatnonzero(hidden):
-        cv2.fillPoly(out, [np.round(centres[i] + cfg['cutout_scale'] * (polygons[i] - centres[i])).astype(np.int32)], (114, 114, 114))
+        cv2.fillPoly(out, [np.round(centres[i] + cfg['cutout_scale'] * (polygons[i] - centres[i])).astype(np.int32)], GRAY)
     return out, np.flatnonzero(~hidden)
 
 
@@ -177,7 +182,7 @@ def mosaic(items, rng, min_visible):
     Pastes the 4 on a 2x2 canvas and cuts a window that always crosses all of them. Each photo is
     scaled to fit its cell keeping its aspect ratio and centred; the rest of the cell stays gray."""
     h, w = items[0][0].shape[:2]
-    canvas = np.full((2 * h, 2 * w, 3), 114, np.uint8)
+    canvas = np.full((2 * h, 2 * w, 3), GRAY, np.uint8)
     polygons, classes = [], []
     for k, (img, polys, c) in enumerate(items):
         ih, iw = img.shape[:2]
@@ -190,8 +195,5 @@ def mosaic(items, rng, min_visible):
 
     x0, y0 = rng.integers(w // 4, 3 * w // 4 + 1), rng.integers(h // 4, 3 * h // 4 + 1)
     polygons, classes = [q - [x0, y0] for q in polygons], np.concatenate(classes)
-    whole, visible = to_boxes(polygons), to_boxes(polygons, (w, h))
-    area = lambda b: np.maximum(b[:, 2] - b[:, 0], 0) * np.maximum(b[:, 3] - b[:, 1], 0)
-    keep = area(visible) >= min_visible * np.maximum(area(whole), 1e-9)
-    keep &= (visible[:, 2] - visible[:, 0] > 2) & (visible[:, 3] - visible[:, 1] > 2)
+    keep = visible(polygons, w, h, min_visible)
     return canvas[y0:y0 + h, x0:x0 + w], [polygons[i] for i in np.flatnonzero(keep)], classes[keep]
